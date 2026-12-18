@@ -1,0 +1,428 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'fs';
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { CAR_CATALOG, getCarSpecById } from '../src/vehicles/CarCatalog';
+import { RapierVehicle } from '../src/physics/RapierVehicle';
+import { DEFAULT_CONTROLS } from '../src/storage/StorageManager';
+import { ReplayRecorder } from '../src/replay/ReplayRecorder';
+import { SpeedWindEffect } from '../src/rendering/SpeedWindEffect';
+import { TireMarkSystem } from '../src/rendering/TireMarkSystem';
+import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
+import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
+import {
+  CollisionCarState,
+  computeObbOverlap2D,
+  MIN_CAR_LONGITUDINAL_GAP,
+  resolveCarCollisions,
+} from '../src/physics/CarCollisions';
+
+describe('Open-Source GLB Car Assets', () => {
+  it('parses all 3 bundled CC-BY-4.0 GLB F1 models with 4 wheel nodes', async () => {
+    await MeshoptDecoder.ready;
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    for (const file of ['f226.glb', 'f222.glb', 'f1-2026.glb']) {
+      const buf = fs.readFileSync(`public/models/cars/${file}`);
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const gltf = await new Promise<{ scene: THREE.Group }>((res, rej) =>
+        loader.parse(ab, '', res as (g: unknown) => void, rej)
+      );
+      expect(gltf.scene.getObjectByName('front-left-wheel')).toBeTruthy();
+      expect(gltf.scene.getObjectByName('front-right-wheel')).toBeTruthy();
+      expect(gltf.scene.getObjectByName('rear-left-wheel')).toBeTruthy();
+      expect(gltf.scene.getObjectByName('rear-right-wheel')).toBeTruthy();
+    }
+  });
+});
+
+describe('CarCatalog', () => {
+  it('contains 6 distinct Formula cars with valid specs', () => {
+    expect(CAR_CATALOG.length).toBe(6);
+    for (const car of CAR_CATALOG) {
+      expect(car.maxSpeedKmh).toBeGreaterThan(310);
+      expect(car.weightKg).toBeGreaterThanOrEqual(798);
+      expect(car.defaultCustomization.primaryColor).toMatch(/^#[0-9a-fA-F]{6}$/);
+    }
+  });
+
+  it('returns fallback car when unknown id is requested', () => {
+    expect(getCarSpecById('nonexistent').id).toBe(CAR_CATALOG[0].id);
+  });
+});
+
+describe('RapierVehicle Physics', () => {
+  it('accelerates, steers, and brakes on asphalt without getting stuck', async () => {
+    await RAPIER.init();
+    const world = new RAPIER.World({ x: 0, y: -9.82, z: 0 });
+    world.createCollider(RAPIER.ColliderDesc.cuboid(500, 1, 500).setTranslation(0, -1, 0));
+
+    const vehicle = new RapierVehicle(world, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
+
+    // Accelerate for 1 second (60 steps)
+    let tel = vehicle.step(
+      1 / 60,
+      { throttle: 1, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+      'asphalt',
+      DEFAULT_CONTROLS,
+      true,
+      true
+    );
+    for (let i = 0; i < 60; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 1, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        true
+      );
+      world.step();
+    }
+
+    expect(tel.speedKmh).toBeGreaterThan(40);
+    expect(vehicle.body.translation().z).toBeGreaterThan(5);
+
+    // Smooth steering left should rotate heading smoothly and carve cleanly
+    for (let i = 0; i < 60; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 0.75, brake: 0, steer: 1, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(vehicle.body.translation().x).toBeGreaterThan(2.0);
+    expect(Math.abs(vehicle.body.angvel().y)).toBeLessThan(3.5);
+
+    // Releasing steering key should self-align smoothly back toward straight line
+    for (let i = 0; i < 20; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 0.8, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(Math.abs(tel.steerAngle)).toBeLessThan(0.08);
+
+    // Brake for 1 second
+    const speedBeforeBrake = tel.speedKmh;
+    for (let i = 0; i < 45; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 0, brake: 1, steer: 0.5, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(tel.speedKmh).toBeLessThan(speedBeforeBrake);
+
+    // Holding brake from standstill must never drive backwards along the car's forward axis
+    vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
+    world.step();
+    const zBeforeHoldBrake = vehicle.body.translation().z;
+    for (let i = 0; i < 90; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 0, brake: 1, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(vehicle.body.translation().z).toBeGreaterThanOrEqual(zBeforeHoldBrake - 0.15);
+    expect(tel.gear).toBeGreaterThanOrEqual(0);
+
+    // Even if given an external backward velocity impulse, car strictly prevents moving backwards
+    vehicle.body.setLinvel({ x: 0, y: 0, z: -12 }, true);
+    vehicle.step(
+      1 / 60,
+      { throttle: 0, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+      'asphalt',
+      DEFAULT_CONTROLS,
+      true,
+      false
+    );
+    expect(vehicle.body.linvel().z).toBeGreaterThanOrEqual(-0.001);
+
+    // ERS Overtake Boost deploys battery for extra speed and recharges under braking
+    vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
+    world.step();
+    for (let i = 0; i < 60; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 1, brake: 0, steer: 0, drsRequested: false, ersBoost: true, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(tel.ersActive).toBe(true);
+    expect(tel.ersPct).toBeLessThan(90);
+    const ersAfterDeploy = tel.ersPct;
+    for (let i = 0; i < 45; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 0, brake: 1, steer: 0, drsRequested: false, ersBoost: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(tel.ersActive).toBe(false);
+    expect(tel.ersPct).toBeGreaterThan(ersAfterDeploy);
+
+    // Full-throttle straight pull must easily exceed 280 km/h (no 230 km/h drag wall)
+    vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
+    world.step();
+    for (let i = 0; i < 300; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 1, brake: 0, steer: 0, drsRequested: false, ersBoost: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(tel.speedKmh).toBeGreaterThan(290);
+  });
+});
+
+describe('ReplayRecorder', () => {
+  let recorder: ReplayRecorder;
+  beforeEach(() => {
+    recorder = new ReplayRecorder();
+  });
+
+  it('records and retrieves frames at 30 Hz', () => {
+    recorder.record(0.05, 0.05, [
+      { id: 'player', px: 1, py: 0.6, pz: 2, qx: 0, qy: 0, qz: 0, qw: 1, steer: 0, wheelRot: 1, speedKmh: 100 },
+    ]);
+    expect(recorder.getFrameCount()).toBe(1);
+    const frame = recorder.getFrameAt(0);
+    expect(frame?.cars[0].speedKmh).toBe(100);
+  });
+});
+
+describe('SpeedWindEffect & TireMarkSystem', () => {
+  it('activates wind streaks at high speed and lays tire marks along the path', () => {
+    const scene = new THREE.Scene();
+    const wind = new SpeedWindEffect(scene);
+    const marks = new TireMarkSystem(scene);
+
+    const pos = new THREE.Vector3(0, 0.5, 0);
+    const quat = new THREE.Quaternion();
+
+    wind.update(1 / 60, pos, quat, 260, 0.2);
+    const windGroup = scene.getObjectByName('speed-wind-effect')!;
+    expect(windGroup).toBeTruthy();
+
+    // Drive forward 3 meters in 1m steps so tire mark quads are emitted
+    for (let z = 0; z <= 3; z += 1) {
+      marks.update(1 / 60, new THREE.Vector3(0, 0.5, z), quat, 0, 180, 0.5, 0.1, 'asphalt');
+    }
+    const marksMesh = scene.getObjectByName('tire-marks') as THREE.Mesh;
+    expect(marksMesh).toBeTruthy();
+    const posArr = (marksMesh.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    // Non-zero vertex positions verify tire mark quads were written
+    expect(Array.from(posArr.slice(0, 24)).some((v) => v !== 0)).toBe(true);
+
+    wind.clear();
+    marks.clear();
+  });
+});
+
+describe('AeroWake Slipstream', () => {
+  it('reduces drag when drafting directly behind a leading car and returns 1.0 in clean air', () => {
+    const clean = evaluateSlipstreamWake(100, 0, 75, 960, []);
+    expect(clean.dragMultiplier).toBe(1.0);
+    expect(clean.wakeIntensity).toBe(0);
+
+    // Opponent 4 indices (~14m) ahead in the same lane at 70 m/s
+    const tow = evaluateSlipstreamWake(100, 0.2, 75, 960, [
+      { progressIdx: 104, lateralOffset: 0.4, speedMs: 70 },
+    ]);
+    expect(tow.wakeIntensity).toBeGreaterThan(0.5);
+    expect(tow.dragMultiplier).toBeLessThan(0.9);
+    expect(tow.downforceMultiplier).toBeLessThan(1.0);
+  });
+});
+
+describe('CarCollisions (No Overlap & Rear-Car Blocking)', () => {
+  const straightCircuit = {
+    points: [
+      {
+        pos: new THREE.Vector3(0, 0, 0),
+        tangent: new THREE.Vector3(0, 0, 1),
+        normal: new THREE.Vector3(1, 0, 0),
+        curvature: 0,
+      },
+    ],
+    querySurface: (x: number, z: number) => ({
+      index: 0,
+      dist: Math.abs(x),
+      onTrack: true,
+      onCurb: false,
+      surface: 'asphalt' as const,
+      drsZone: false,
+      point: {
+        pos: new THREE.Vector3(0, 0, z),
+        tangent: new THREE.Vector3(0, 0, 1),
+        normal: new THREE.Vector3(1, 0, 0),
+        curvature: 0,
+      },
+    }),
+  };
+
+  it('prevents rear-ending car from overlapping or overtaking the car in front', () => {
+    const idQ = new THREE.Quaternion();
+    const frontAi: CollisionCarState = {
+      id: 'ai-0',
+      isPlayer: false,
+      pos: new THREE.Vector3(0, 0.55, 20),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 45),
+      trackIdx: 0,
+    };
+    // Player overlapping into AI rear wing from behind at higher speed
+    const rearPlayer: CollisionCarState = {
+      id: 'player',
+      isPlayer: true,
+      pos: new THREE.Vector3(0.8, 0.55, 17),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 82),
+      trackIdx: 0,
+    };
+
+    const contacts = resolveCarCollisions([rearPlayer, frontAi], straightCircuit);
+    expect(contacts.length).toBe(1);
+    expect(contacts[0].isRearEnd).toBe(true);
+    expect(computeObbOverlap2D(rearPlayer, frontAi)).toBe(0);
+    expect(frontAi.pos.z - rearPlayer.pos.z).toBeGreaterThanOrEqual(MIN_CAR_LONGITUDINAL_GAP - 0.1);
+    expect(rearPlayer.vel.z).toBeLessThan(frontAi.vel.z);
+  });
+
+  it('separates side-by-side contact laterally within barriers while leaving clean lane passes untouched', () => {
+    const idQ = new THREE.Quaternion();
+    const lead: CollisionCarState = {
+      id: 'ai-0',
+      isPlayer: false,
+      pos: new THREE.Vector3(0, 0.55, 50),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 60),
+      trackIdx: 0,
+    };
+    const trailingSideRub: CollisionCarState = {
+      id: 'player',
+      isPlayer: true,
+      pos: new THREE.Vector3(1.6, 0.55, 49.4),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(-4, 0, 64),
+      trackIdx: 0,
+    };
+
+    const contacts = resolveCarCollisions([trailingSideRub, lead], straightCircuit);
+    expect(contacts.length).toBe(1);
+    expect(contacts[0].isRearEnd).toBe(false);
+    expect(computeObbOverlap2D(trailingSideRub, lead)).toBe(0);
+    expect(trailingSideRub.vel.z).toBeLessThanOrEqual(lead.vel.z);
+
+    // Adjacent clear lane (> 3m apart laterally) has zero collision
+    const cleanPasser: CollisionCarState = {
+      id: 'player',
+      isPlayer: true,
+      pos: new THREE.Vector3(3.4, 0.55, 50),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 75),
+      trackIdx: 0,
+    };
+    const noContacts = resolveCarCollisions([cleanPasser, lead], straightCircuit);
+    expect(noContacts.length).toBe(0);
+    expect(cleanPasser.vel.z).toBe(75);
+  });
+
+  it('allows clean wheel-to-wheel passing beside a lead car without shoving the attacker backwards', () => {
+    const idQ = new THREE.Quaternion();
+    const lead: CollisionCarState = {
+      id: 'ai-0',
+      isPlayer: false,
+      pos: new THREE.Vector3(0, 0.55, 80),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 62),
+      trackIdx: 0,
+    };
+    // Player pulling out alongside AI rear wheels (1.75m offset, front wing overlapped 2.2m back)
+    const passerAlongside: CollisionCarState = {
+      id: 'player',
+      isPlayer: true,
+      pos: new THREE.Vector3(1.75, 0.55, 77.8),
+      quat: idQ.clone(),
+      vel: new THREE.Vector3(0, 0, 72),
+      trackIdx: 0,
+    };
+
+    const contacts = resolveCarCollisions([passerAlongside, lead], straightCircuit);
+    expect(contacts.length).toBe(1);
+    expect(contacts[0].isRearEnd).toBe(false);
+    expect(computeObbOverlap2D(passerAlongside, lead)).toBe(0);
+    // Lateral separation moves player cleanly out to >2.14m without teleporting z backwards
+    expect(passerAlongside.pos.z).toBeGreaterThanOrEqual(77.7);
+    expect(passerAlongside.pos.x).toBeGreaterThan(1.85);
+  });
+});
+
+describe('F1 Circuit Catalog (18 Real-World Inspired Circuits)', () => {
+  it('contains 18 unique F1-modeled circuits with non-overlapping road & barrier corridors', () => {
+    expect(CIRCUIT_CATALOG.length).toBeGreaterThanOrEqual(15);
+    expect(CIRCUIT_CATALOG.length).toBeLessThanOrEqual(20);
+
+    const ids = new Set(CIRCUIT_CATALOG.map((c) => c.id));
+    expect(ids.size).toBe(CIRCUIT_CATALOG.length);
+
+    const SAMPLES = 300;
+    const MIN_SEP = BARRIER_OFFSET * 2 + 2.5; // 25.2m minimum separation between non-adjacent track segments
+
+    for (const circuit of CIRCUIT_CATALOG) {
+      const curve = new THREE.CatmullRomCurve3(circuit.controlPoints, true, 'catmullrom', 0.5);
+      const pts = curve.getSpacedPoints(SAMPLES);
+      pts.pop();
+
+      for (const pt of pts) {
+        expect(Math.abs(pt.x), `${circuit.id} x bound`).toBeLessThan(650);
+        expect(Math.abs(pt.z), `${circuit.id} z bound`).toBeLessThan(650);
+      }
+
+      let minDist = Infinity;
+      for (let i = 0; i < SAMPLES; i++) {
+        for (let j = i + 26; j < SAMPLES; j++) {
+          const wrapGap = SAMPLES - (j - i);
+          if (wrapGap < 26) continue;
+          const d = pts[i].distanceTo(pts[j]);
+          if (d < minDist) minDist = d;
+        }
+      }
+      expect(minDist, `${circuit.id} (${circuit.inspiration}) min non-adjacent clearance`).toBeGreaterThanOrEqual(MIN_SEP);
+    }
+  });
+});

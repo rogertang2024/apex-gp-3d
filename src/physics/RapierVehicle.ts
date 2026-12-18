@@ -1,0 +1,560 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { CarSpec, ControlSettings, SurfaceType } from '../types';
+
+export interface VehicleTelemetry {
+  speedMs: number;
+  speedKmh: number;
+  gear: number; // 0 = N, 1..8
+  gearLabel: string;
+  gearChanged: boolean;
+  rpm: number;
+  rpmRatio: number;
+  throttle: number;
+  brake: number;
+  steerAngle: number;
+  drsActive: boolean;
+  ersActive: boolean;
+  ersPct: number;
+  latG: number;
+  longG: number;
+  lateralSlipSpeed: number;
+  tireTempC: number;
+  tireWearPct: number;
+  fuelPct: number;
+  surface: SurfaceType;
+  wheelRotations: [number, number, number, number];
+  wheelPositionsY: [number, number, number, number];
+  wheelGroundY: [number, number, number, number];
+}
+
+export interface VehicleInput {
+  throttle: number; // 0..1
+  brake: number;    // 0..1
+  steer: number;    // -1..1 (left = +1, right = -1)
+  drsRequested: boolean;
+  ersBoost?: boolean;
+  shiftUp: boolean;
+  shiftDown: boolean;
+}
+
+const SURFACE_GRIP: Record<SurfaceType, number> = {
+  asphalt: 1.0,
+  wet_asphalt: 0.78,
+  curb: 0.94,
+  concrete: 0.90,
+  gravel: 0.48,
+  grass: 0.44,
+};
+
+const SURFACE_DRAG: Record<SurfaceType, number> = {
+  asphalt: 0.0,
+  wet_asphalt: 0.14,
+  curb: 0.04,
+  concrete: 0.02,
+  gravel: 4.2,
+  grass: 2.6,
+};
+
+const GEAR_SPEED_THRESHOLDS_KMH = [0, 72, 118, 162, 206, 248, 286, 318, 360];
+const WHEELBASE_M = 3.1;
+
+// Open-wheel keyboard steering curve timing (silky-smooth S-curve entry + high sensitivity)
+const KB_LOW_SPEED_MS = 55 / 3.6;
+const KB_HIGH_SPEED_MS = 230 / 3.6;
+const KB_RISE_TIME_S = 0.16;
+const KB_RETURN_TIME_S = 0.14;
+
+export class RapierVehicle {
+  public body: RAPIER.RigidBody;
+  public collider: RAPIER.Collider;
+  public spec: CarSpec;
+
+  private world: RAPIER.World;
+  private wheelOffsets: THREE.Vector3[] = [
+    new THREE.Vector3(-0.84, 0.05, 1.55),   // FR (-X)
+    new THREE.Vector3(0.84, 0.05, 1.55),    // FL (+X)
+    new THREE.Vector3(-0.84, 0.05, -1.55),  // RR (-X)
+    new THREE.Vector3(0.84, 0.05, -1.55),   // RL (+X)
+  ];
+  private wheelRadius = 0.355;
+  private restLength = 0.30;
+
+  private steerRamp = 0;         // -1..1 linear keyboard ramp
+  private steerAngle = 0;        // road-wheel angle (rad, + = left, - = right)
+  private throttleSmoothed = 0;
+  private brakeSmoothed = 0;
+  private wheelSpin = 0;
+  private wheelPositionsY: [number, number, number, number] = [-0.22, -0.22, -0.22, -0.22];
+  private wheelGroundY: [number, number, number, number] = [0.03, 0.03, 0.03, 0.03];
+
+  private gear = 1;
+  private prevGear = 1;
+  private prevVel = new THREE.Vector3();
+  private latG = 0;
+  private longG = 0;
+  private tireTempC = 72;
+  private tireWearPct = 100;
+  private fuelPct = 100;
+  private drsActive = false;
+  private ersPct = 100;
+  private ersActive = false;
+
+  constructor(world: RAPIER.World, spec: CarSpec, startPos: THREE.Vector3, startHeadingRad: number) {
+    this.world = world;
+    this.spec = spec;
+
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(startPos.x, startPos.y + 0.62, startPos.z)
+      .setLinearDamping(0.008)
+      .setAngularDamping(0.45); // Nimble chassis turn-in instead of heavy boat damping
+
+    const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), startHeadingRad);
+    bodyDesc.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
+
+    this.body = world.createRigidBody(bodyDesc);
+
+    const colliderDesc = RAPIER.ColliderDesc.cuboid(1.0, 0.25, 2.7)
+      .setTranslation(0, 0.16, 0.25)
+      .setMass(spec.weightKg)
+      .setFriction(0.15)
+      .setRestitution(0.22);
+
+    this.collider = world.createCollider(colliderDesc, this.body);
+  }
+
+  public resetTo(pos: THREE.Vector3, headingRad: number): void {
+    const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), headingRad);
+    this.body.setTranslation({ x: pos.x, y: pos.y + 0.60, z: pos.z }, true);
+    this.body.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w }, true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.steerRamp = 0;
+    this.steerAngle = 0;
+    this.throttleSmoothed = 0;
+    this.brakeSmoothed = 0;
+    this.gear = 1;
+    this.prevGear = 1;
+    this.prevVel.set(0, 0, 0);
+    this.latG = 0;
+    this.longG = 0;
+    this.drsActive = false;
+    this.ersActive = false;
+  }
+
+  /**
+   * S-curve input shaping + peak-slip-aware steering limit + self-aligning return
+   * so full key hold always sits right on the front tyres' peak grip without washing out.
+   */
+  private computeAssistedSteerAngle(
+    dt: number,
+    rawSteer: number,
+    forwardSpeed: number,
+    vLatBody: number,
+    yawRateY: number,
+    surfaceGrip: number,
+    sensitivity: number
+  ): number {
+    const absSpeed = Math.abs(forwardSpeed);
+
+    // 1. Speed-shaped ramp: brisk hairpin response, silky-smooth high-speed arcs
+    const u = THREE.MathUtils.clamp(
+      (absSpeed - KB_LOW_SPEED_MS) / (KB_HIGH_SPEED_MS - KB_LOW_SPEED_MS),
+      0,
+      1
+    );
+    const s = u * u * (3 - 2 * u);
+    const speedRateMult = 1.45 * Math.pow(0.84 / 1.45, s);
+    const sensBoost = THREE.MathUtils.clamp(sensitivity, 0.5, 2.5);
+
+    if (Math.abs(rawSteer) < 0.01) {
+      // Silky-smooth S-curve return to center (zero snap)
+      const returnStep = (dt / KB_RETURN_TIME_S) * Math.max(0.75, speedRateMult);
+      if (Math.abs(this.steerRamp) <= returnStep) {
+        this.steerRamp = 0;
+      } else {
+        this.steerRamp -= Math.sign(this.steerRamp) * returnStep;
+      }
+    } else {
+      const isCounter = rawSteer * this.steerRamp < -0.02;
+      const riseStep = (dt / KB_RISE_TIME_S) * (isCounter ? 2.1 : speedRateMult) * (0.8 + 0.25 * sensBoost);
+      const diff = rawSteer - this.steerRamp;
+      if (Math.abs(diff) <= riseStep) {
+        this.steerRamp = rawSteer;
+      } else {
+        this.steerRamp += Math.sign(diff) * riseStep;
+      }
+    }
+
+    // Double-eased quintic S-curve shaping for ultra-smooth onset & zero twitch
+    const rAbs = Math.abs(this.steerRamp);
+    const sCurved = Math.sign(this.steerRamp) * (rAbs * rAbs * rAbs * (rAbs * (rAbs * 6 - 15) + 10));
+
+    // 2. Peak-slip-aware steering limit with higher responsive sensitivity
+    const maxLockRad = 0.62; // 35.5 deg lock for effortless tight corners
+    const frontSlipLat = vLatBody + yawRateY * (WHEELBASE_M * 0.5);
+    const rearSlipLat = vLatBody - yawRateY * (WHEELBASE_M * 0.5);
+
+    const speedFade = THREE.MathUtils.clamp((absSpeed - 5) / 14, 0, 1);
+    const frontTravelAngle = absSpeed > 3 ? Math.atan2(frontSlipLat, absSpeed) : 0;
+    const rearTravelAngle = absSpeed > 3 ? Math.atan2(rearSlipLat, absSpeed) : 0;
+
+    // Responsive peak slip target scaled by sensitivity
+    const optimalSlipRad = THREE.MathUtils.degToRad(
+      THREE.MathUtils.lerp(15.5, 10.5, THREE.MathUtils.clamp(absSpeed / 80, 0, 1))
+    ) * (1.18 * THREE.MathUtils.clamp(sensBoost, 0.7, 2.2));
+
+    let desiredSteer: number;
+    if (Math.abs(sCurved) > 0.003) {
+      const steerSign = Math.sign(sCurved);
+      const gripLimitAngle = THREE.MathUtils.clamp(
+        steerSign * frontTravelAngle + optimalSlipRad,
+        0.11,
+        maxLockRad
+      );
+      const lowSpeedAngle = Math.min(maxLockRad, maxLockRad * (0.9 + 0.1 * sensBoost));
+      const effectiveLimit = THREE.MathUtils.lerp(lowSpeedAngle, gripLimitAngle, speedFade);
+
+      const maxLatAccel = (28 + 0.008 * absSpeed * absSpeed) * surfaceGrip * (this.spec.handling / 90);
+      const maxYawRate = (1.25 * maxLatAccel) / Math.max(7.5, absSpeed);
+      const yawExcess = Math.max(0, steerSign * yawRateY - maxYawRate);
+      const guardedLimit = Math.max(0.08, effectiveLimit - yawExcess * 0.2);
+
+      desiredSteer = sCurved * guardedLimit;
+    } else {
+      // Gentle self-aligning return when keys released
+      const selfAlign = THREE.MathUtils.clamp(rearTravelAngle * 0.68 - yawRateY * 0.055, -0.32, 0.32);
+      desiredSteer = selfAlign * speedFade;
+    }
+
+    return THREE.MathUtils.clamp(desiredSteer, -maxLockRad, maxLockRad);
+  }
+
+  public step(
+    dt: number,
+    input: VehicleInput,
+    surface: SurfaceType,
+    controls: ControlSettings,
+    canDrive: boolean,
+    drsAllowed: boolean,
+    wakeDragMultiplier = 1.0,
+    wakeDownforceMultiplier = 1.0
+  ): VehicleTelemetry {
+    const gas = canDrive ? input.throttle : 0;
+    const brk = canDrive ? input.brake : 0;
+    const rawSteer = canDrive ? THREE.MathUtils.clamp(input.steer, -1, 1) : 0;
+
+    this.throttleSmoothed += (gas - this.throttleSmoothed) * Math.min(1, dt * 12);
+    this.brakeSmoothed += (brk - this.brakeSmoothed) * Math.min(1, dt * 15);
+
+    const t = this.body.translation();
+    const r = this.body.rotation();
+    const lv = this.body.linvel();
+    const av = this.body.angvel();
+    const pos = new THREE.Vector3(t.x, t.y, t.z);
+    const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+    const vel = new THREE.Vector3(lv.x, lv.y, lv.z);
+
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat).normalize();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
+
+    const speedMs = vel.length();
+    const speedKmh = speedMs * 3.6;
+    const forwardSpeed = vel.dot(forward);
+    const vLatBody = vel.dot(right);
+    const lateralSlipSpeed = Math.abs(vLatBody);
+
+    // Smooth G-force telemetry
+    const accelVec = vel.clone().sub(this.prevVel).divideScalar(Math.max(0.001, dt));
+    this.prevVel.copy(vel);
+    const rawLongG = accelVec.dot(forward) / 9.81;
+    const rawLatG = accelVec.dot(right) / 9.81;
+    this.longG += (THREE.MathUtils.clamp(rawLongG, -6, 6) - this.longG) * Math.min(1, dt * 10);
+    this.latG += (THREE.MathUtils.clamp(rawLatG, -6, 6) - this.latG) * Math.min(1, dt * 10);
+
+    // DRS activation
+    if (canDrive && input.drsRequested && drsAllowed && speedKmh > 120 && brk < 0.1) {
+      this.drsActive = true;
+    } else if (brk > 0.15 || !drsAllowed || speedKmh < 90) {
+      this.drsActive = false;
+    }
+
+    // ERS MGU-K Overtake Boost deployment (Space / Shift) & kinetic braking harvest
+    const wantsErs = Boolean(canDrive && input.ersBoost && gas > 0.25 && brk < 0.1);
+    if (wantsErs && this.ersPct > 2) {
+      this.ersActive = true;
+      this.ersPct = Math.max(0, this.ersPct - 16.5 * dt);
+    } else {
+      this.ersActive = false;
+      if (brk > 0.18 && speedKmh > 25) {
+        this.ersPct = Math.min(100, this.ersPct + 24 * brk * dt);
+      } else if (canDrive) {
+        this.ersPct = Math.min(100, this.ersPct + 3.8 * dt);
+      }
+    }
+
+    // Gearbox (Auto or Manual — braking stops the car without reversing)
+    this.prevGear = this.gear;
+    if (controls.transmission === 'manual') {
+      if (input.shiftUp && this.gear < 8) this.gear++;
+      if (input.shiftDown && this.gear > 1) this.gear--;
+    } else {
+      if (speedKmh < 4 && gas < 0.05) {
+        this.gear = 1;
+      } else {
+        let targetG = 1;
+        for (let g = 1; g <= 8; g++) {
+          if (speedKmh >= GEAR_SPEED_THRESHOLDS_KMH[g - 1]) targetG = g;
+        }
+        this.gear = targetG;
+      }
+    }
+    const gearChanged = this.gear !== this.prevGear;
+
+    // Surface & tire wear grip multiplier
+    const wearFactor = 0.85 + (this.tireWearPct / 100) * 0.15;
+    const modeAssist = controls.physicsMode === 'arcade' ? 1.18 : 1.0;
+    const surfaceGrip = SURFACE_GRIP[surface] * (this.spec.tireGrip / 90) * wearFactor * modeAssist;
+
+    // Assisted steering computation with silky-smooth rack filtering
+    const targetSteerAngle = this.computeAssistedSteerAngle(
+      dt,
+      rawSteer,
+      forwardSpeed,
+      vLatBody,
+      av.y,
+      surfaceGrip,
+      controls.steeringSensitivity
+    );
+    this.steerAngle += (targetSteerAngle - this.steerAngle) * Math.min(1, dt * 13.5);
+
+    // 4-Wheel Raycast Suspension Pass 1
+    const downWorld = up.clone().negate();
+    const springK = 36000;
+    const damperC = 4800;
+    const compressions: [number, number, number, number] = [0, 0, 0, 0];
+    const inContact: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+    const worldAttaches: THREE.Vector3[] = [];
+    let wheelsOnGround = 0;
+
+    for (let i = 0; i < 4; i++) {
+      const localOffset = this.wheelOffsets[i];
+      const worldAttach = localOffset.clone().applyQuaternion(quat).add(pos);
+      worldAttaches.push(worldAttach);
+
+      const ray = new RAPIER.Ray(
+        { x: worldAttach.x, y: worldAttach.y, z: worldAttach.z },
+        { x: downWorld.x, y: downWorld.y, z: downWorld.z }
+      );
+      const maxRayDist = this.restLength + this.wheelRadius;
+      const hit = this.world.castRay(ray, maxRayDist, true, undefined, undefined, this.collider);
+
+      if (hit && hit.timeOfImpact <= maxRayDist) {
+        inContact[i] = true;
+        wheelsOnGround++;
+        const suspLen = Math.max(0.05, hit.timeOfImpact - this.wheelRadius);
+        compressions[i] = this.restLength - suspLen;
+        this.wheelPositionsY[i] = localOffset.y - suspLen;
+        this.wheelGroundY[i] = Math.max(0.03, worldAttach.y - hit.timeOfImpact + 0.03);
+      } else {
+        this.wheelPositionsY[i] = localOffset.y - this.restLength;
+        this.wheelGroundY[i] = Math.max(0.03, worldAttach.y - maxRayDist + 0.03);
+      }
+    }
+
+    // Anti-roll bar balance
+    const arbFront = (compressions[0] - compressions[1]) * 12000;
+    const arbRear = (compressions[2] - compressions[3]) * 12500;
+    const arbTransfer = [arbFront, -arbFront, arbRear, -arbRear];
+
+    this.body.resetForces(true);
+    this.body.resetTorques(true);
+
+    // 4-Wheel Forces Pass 2
+    for (let i = 0; i < 4; i++) {
+      if (!inContact[i]) continue;
+      const worldAttach = worldAttaches[i];
+      const wVelRaw = this.body.velocityAtPoint({ x: worldAttach.x, y: worldAttach.y, z: worldAttach.z });
+      const wVel = new THREE.Vector3(wVelRaw.x, wVelRaw.y, wVelRaw.z);
+
+      const suspVel = wVel.dot(up);
+      let suspForce = springK * compressions[i] - damperC * suspVel + arbTransfer[i];
+      if (surface === 'curb' && speedKmh > 40) {
+        suspForce += Math.sin(performance.now() * 0.08 + i) * 420;
+      }
+      suspForce = Math.max(0, suspForce);
+
+      const suspVec = up.clone().multiplyScalar(suspForce);
+      this.body.addForceAtPoint(
+        { x: suspVec.x, y: suspVec.y, z: suspVec.z },
+        { x: worldAttach.x, y: worldAttach.y, z: worldAttach.z },
+        true
+      );
+
+      // Tire axes (front wheels steer with Ackermann geometry)
+      const isFront = i < 2;
+      const wForward = forward.clone();
+      const wRight = right.clone();
+      if (isFront) {
+        const ackermann = i === 0 ? (this.steerAngle < 0 ? 1.07 : 0.93) : (this.steerAngle > 0 ? 1.07 : 0.93);
+        const steerQuat = new THREE.Quaternion().setFromAxisAngle(up, this.steerAngle * ackermann);
+        wForward.applyQuaternion(steerQuat);
+        wRight.applyQuaternion(steerQuat);
+      }
+
+      const vLong = wVel.dot(wForward);
+      const vLat = wVel.dot(wRight);
+
+      // High-grip F1 cornering curve (smooth, progressive, no sudden front washout)
+      const handlingScale = this.spec.handling / 90;
+      const peakGrip = Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale;
+      let latForce: number;
+      if (Math.abs(vLong) < 3.0) {
+        latForce = THREE.MathUtils.clamp(-vLat * 1100 * surfaceGrip, -peakGrip, peakGrip);
+      } else {
+        const slipAngle = Math.atan2(vLat, Math.abs(vLong));
+        // Broad plateau Pacejka curve so front end keeps biting cleanly through apexes
+        const pacejka = Math.sin(1.28 * Math.atan(7.5 * slipAngle));
+        latForce = -pacejka * peakGrip;
+      }
+
+      // Longitudinal drive & brake force (with slipstream/overtake tow & ERS MGU-K electric boost)
+      let longForce = 0;
+      const wakeAdvantage = Math.max(0, 1.0 - wakeDragMultiplier);
+      const ersTopBonus = this.ersActive ? 18 : 0;
+      const maxSpeedMs = (this.spec.maxSpeedKmh + (this.drsActive ? 20 : 0) + ersTopBonus + wakeAdvantage * 45) / 3.6;
+
+      if (!isFront && gas > 0 && forwardSpeed < maxSpeedMs) {
+        const powerScale = (this.spec.powerHp / 1000) * (this.spec.acceleration / 90);
+        const speedFrac = THREE.MathUtils.clamp(forwardSpeed / maxSpeedMs, 0, 1);
+        const taper = Math.max(0.44, 1 - 0.52 * speedFrac);
+        const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
+        const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
+        const ersPull = this.ersActive ? 1.24 : 1.0;
+        longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull;
+      }
+
+      if (brk > 0) {
+        const brakePower = (this.spec.braking / 90) * (controls.abs ? 4600 : 5000);
+        if (forwardSpeed > 0.35) {
+          longForce -= Math.min(brakePower * this.brakeSmoothed, forwardSpeed * 1900);
+        } else if (forwardSpeed < -0.05) {
+          longForce += Math.min(brakePower, -forwardSpeed * 2200);
+        }
+      }
+
+      // Rolling resistance + surface drag (realistic low-drag F1 slicks on asphalt)
+      longForce -= vLong * (2.2 + SURFACE_DRAG[surface] * 65);
+
+      const forcePoint = worldAttach.clone();
+      forcePoint.y = THREE.MathUtils.lerp(worldAttach.y, pos.y + 0.08, 0.72);
+      const totalWheelForce = wForward.multiplyScalar(longForce).add(wRight.multiplyScalar(latForce));
+      this.body.addForceAtPoint(
+        { x: totalWheelForce.x, y: totalWheelForce.y, z: totalWheelForce.z },
+        { x: forcePoint.x, y: forcePoint.y, z: forcePoint.z },
+        true
+      );
+    }
+
+    // Crisp & Silky-Smooth F1 Bicycle Yaw Authority
+    if (wheelsOnGround >= 2 && forwardSpeed > 1.2) {
+      const sensScale = 0.85 + 0.35 * THREE.MathUtils.clamp(controls.steeringSensitivity, 0.5, 2.5);
+      const handlingBalance = (this.spec.handling / 90) * surfaceGrip * sensScale;
+      const maxLatAccel = (30 + 0.0085 * forwardSpeed * forwardSpeed) * handlingBalance * (controls.physicsMode === 'arcade' ? 1.2 : 1.0);
+      const maxYawRate = maxLatAccel / Math.max(6.8, forwardSpeed);
+
+      const idealYawRate = THREE.MathUtils.clamp(
+        (forwardSpeed / WHEELBASE_M) * Math.tan(this.steerAngle) * 1.42,
+        -maxYawRate,
+        maxYawRate
+      );
+      const yawError = idealYawRate - av.y;
+      const yawGain = controls.physicsMode === 'arcade' ? 9000 : 7200;
+      const yawTorque = THREE.MathUtils.clamp(yawError * yawGain, -26000, 26000);
+      this.body.addTorque({ x: 0, y: yawTorque, z: 0 }, true);
+    }
+
+    // Ground-effect Aerodynamic Downforce & Drag
+    if (wheelsOnGround > 0) {
+      const downforceCoeff = (this.spec.downforce / 90) * (this.drsActive ? 0.90 : 1.22) * wakeDownforceMultiplier;
+      const downforce = Math.min(24000, speedMs * speedMs * 2.8 * downforceCoeff);
+      const dfVec = up.clone().multiplyScalar(-downforce);
+      this.body.addForce({ x: dfVec.x, y: dfVec.y, z: dfVec.z }, true);
+    }
+
+    const dragCoeff = (this.drsActive ? 0.19 : 0.26) * wakeDragMultiplier;
+    const aeroDrag = vel.clone().multiplyScalar(-speedMs * dragCoeff);
+    this.body.addForce({ x: aeroDrag.x, y: aeroDrag.y, z: aeroDrag.z }, true);
+
+    // Strictly prevent ANY backward motion along the car's reverse axis
+    const postLv = this.body.linvel();
+    const postVel = new THREE.Vector3(postLv.x, postLv.y, postLv.z);
+    const postForwardSpeed = postVel.dot(forward);
+    if (postForwardSpeed < 0 || (brk > 0.05 && postForwardSpeed < 0.25)) {
+      const strip = postForwardSpeed < 0 ? -postForwardSpeed : 0;
+      const clampedVel = postVel.clone().addScaledVector(forward, strip);
+      const damp = brk > 0.05 && postForwardSpeed < 0.25 ? 0.75 : 1.0;
+      this.body.setLinvel(
+        { x: clampedVel.x * damp, y: postLv.y, z: clampedVel.z * damp },
+        true
+      );
+    }
+
+    // Keep pitch/roll smoothly upright
+    if (up.y < 0.72) {
+      this.body.setAngvel({ x: 0, y: av.y, z: 0 }, true);
+    }
+
+    // Wheel spin visual
+    this.wheelSpin += (forwardSpeed / this.wheelRadius) * dt;
+
+    // Tire temperature, wear & fuel simulation
+    const targetTemp = 68 + Math.min(48, speedKmh * 0.14 + Math.abs(this.steerRamp) * 14);
+    this.tireTempC += (targetTemp - this.tireTempC) * dt * 0.25;
+    if (speedKmh > 20) {
+      const wearRate = (surface === 'gravel' ? 0.08 : 0.015) * (1 + Math.abs(this.steerRamp) * 0.8);
+      this.tireWearPct = Math.max(10, this.tireWearPct - wearRate * dt);
+      this.fuelPct = Math.max(0, this.fuelPct - (0.012 + this.throttleSmoothed * 0.025) * dt);
+    }
+
+    // RPM calculation
+    let rpmRatio = 0.14;
+    if (speedKmh > 2) {
+      const gMin = GEAR_SPEED_THRESHOLDS_KMH[this.gear - 1] || 0;
+      const gMax = GEAR_SPEED_THRESHOLDS_KMH[this.gear] || 340;
+      rpmRatio = THREE.MathUtils.clamp(0.32 + ((speedKmh - gMin) / Math.max(20, gMax - gMin)) * 0.66, 0.16, 0.99);
+    } else if (gas > 0.1 && !canDrive) {
+      rpmRatio = 0.68 + Math.sin(performance.now() * 0.04) * 0.06;
+    }
+
+    const rpm = Math.round(3500 + rpmRatio * 11500);
+    const gearLabel = this.gear === 0 ? 'N' : String(this.gear);
+
+    return {
+      speedMs,
+      speedKmh: Math.round(speedKmh),
+      gear: this.gear,
+      gearLabel,
+      gearChanged,
+      rpm,
+      rpmRatio,
+      throttle: this.throttleSmoothed,
+      brake: this.brakeSmoothed,
+      steerAngle: this.steerAngle,
+      drsActive: this.drsActive,
+      ersActive: this.ersActive,
+      ersPct: Math.round(this.ersPct),
+      latG: this.latG,
+      longG: this.longG,
+      lateralSlipSpeed,
+      tireTempC: Math.round(this.tireTempC),
+      tireWearPct: Math.round(this.tireWearPct),
+      fuelPct: Math.round(this.fuelPct),
+      surface,
+      wheelRotations: [this.wheelSpin, this.wheelSpin, this.wheelSpin, this.wheelSpin],
+      wheelPositionsY: [...this.wheelPositionsY] as [number, number, number, number],
+      wheelGroundY: [...this.wheelGroundY] as [number, number, number, number],
+    };
+  }
+}

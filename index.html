@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APEX GP 3D — Formula 1 Racing Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700;1,900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen" class="overlay">
+      <div class="loading-box">
+        <div class="f1-logo-mark large"><span class="logo-slash"></span>APEX GP</div>
+        <h2>Preparing Pit Lane &amp; Telemetry</h2>
+        <div class="progress-track">
+          <div class="progress-fill" id="loading-progress"></div>
+        </div>
+        <p id="loading-status">Loading Rapier3D WASM...</p>
+      </div>
+    </div>
+
+    <!-- Main Menu: Full-Bleed PS5 F1 Showroom + Sleek Top Bar -->
+    <div id="menu-screen" class="menu-layout hidden">
+      <header class="top-bar">
+        <div class="top-brand">
+          <span class="f1-logo-mark"><span class="logo-slash"></span>APEX GP</span>
+          <span class="season-tag">2026 WORLD CHAMPIONSHIP</span>
+        </div>
+
+        <nav class="top-nav" id="menu-nav">
+          <button class="nav-btn" data-panel="panel-cars">Garage</button>
+          <button class="nav-btn" data-panel="panel-customize">Livery</button>
+          <button class="nav-btn" data-panel="panel-circuit">Circuits</button>
+          <button class="nav-btn" data-panel="panel-mode">Race Setup</button>
+          <button class="nav-btn" data-panel="panel-leaderboard">Standings</button>
+          <button class="nav-btn" data-panel="panel-settings">Settings</button>
+          <button class="nav-btn" data-panel="panel-controls">Controls</button>
+          <button class="nav-btn" data-panel="panel-replay">Replays</button>
+          <button class="nav-btn primary" data-action="start-race">RACE</button>
+        </nav>
+      </header>
+
+      <main class="menu-content">
+        <!-- Unobstructed Full-Bleed Showroom Overlay (when no drawer panel is open) -->
+        <div id="home-hero" class="home-hero">
+          <div class="hero-spacer"></div>
+          <div class="hero-bottom-stage">
+            <div class="hero-identity">
+              <div class="hero-team-line">
+                <span class="hero-number-badge mono" id="hero-number">16</span>
+                <span class="hero-team" id="hero-team-name">SCUDERIA APEX</span>
+                <span class="hero-divider">/</span>
+                <span class="hero-session-inline" id="menu-summary-mode">Grand Prix • 3 Laps</span>
+              </div>
+              <h1 class="hero-model" id="hero-car-name">Apex SF-26</h1>
+              <p class="hero-desc" id="hero-car-desc">Balanced Italian aero package with ferocious straight-line speed and sharp front-end bite.</p>
+              <div class="hero-meta-strip">
+                <div class="hero-kpis" id="hero-stats-mini">
+                  <div class="hero-kpi"><span class="kpi-k">POWER</span><strong class="kpi-v mono">1015 HP</strong></div>
+                  <div class="hero-kpi"><span class="kpi-k">TOP SPEED</span><strong class="kpi-v mono">336 KM/H</strong></div>
+                  <div class="hero-kpi"><span class="kpi-k">HANDLING</span><strong class="kpi-v mono">89</strong></div>
+                  <div class="hero-kpi"><span class="kpi-k">DOWNFORCE</span><strong class="kpi-v mono">88</strong></div>
+                </div>
+                <div class="hero-session-tags">
+                  <span id="menu-summary-car" class="hidden">Car: Apex SF-26</span>
+                  <span class="cond-tag" id="menu-summary-weather">Sunny • Afternoon</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-actions-col">
+              <div class="hero-quick-row">
+                <button class="hero-ghost-btn" id="hero-action-cars">Change Car</button>
+                <button class="hero-ghost-btn" id="hero-action-customize">Livery</button>
+                <button class="hero-ghost-btn" id="hero-action-circuit">Circuits</button>
+              </div>
+              <button class="hero-launch-btn" id="btn-hero-start">
+                <span>START GRAND PRIX</span>
+                <span class="launch-arrow">→</span>
+              </button>
+              <div class="preview-hint">Drag to orbit · Scroll to zoom</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Select Car Drawer -->
+        <section id="panel-cars" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">TEAM GARAGE</span>
+              <h2>Select Formula Car</h2>
+            </div>
+            <div class="row-gap">
+              <button class="btn-secondary" id="btn-preview-engine">🔊 Engine Sound</button>
+              <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+            </div>
+          </div>
+          <div id="car-list" class="card-grid"></div>
+          <div id="car-stats" class="stats-box"></div>
+        </section>
+
+        <!-- Customize Car Drawer -->
+        <section id="panel-customize" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">LIVERY STUDIO</span>
+              <h2>Paint &amp; Appearance</h2>
+            </div>
+            <div class="row-gap">
+              <button class="btn-secondary" id="btn-restore-livery">Reset</button>
+              <button class="btn-primary" id="btn-save-design">Save</button>
+              <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label>Primary Color <input type="color" id="cust-primary" /></label>
+            <label>Primary HEX <input type="text" id="cust-primary-hex" maxlength="7" /></label>
+            <label>Secondary Color <input type="color" id="cust-secondary" /></label>
+            <label>Front Wing <input type="color" id="cust-fwing" /></label>
+            <label>Rear Wing <input type="color" id="cust-rwing" /></label>
+            <label>Wheel Rims <input type="color" id="cust-rim" /></label>
+            <label>Helmet Color <input type="color" id="cust-helmet" /></label>
+            <label>Racing Number <input type="text" id="cust-number" maxlength="2" /></label>
+            <label>Team Name <input type="text" id="cust-team" maxlength="24" /></label>
+            <label>Paint Finish
+              <select id="cust-finish">
+                <option value="glossy">Glossy</option>
+                <option value="matte">Matte</option>
+                <option value="metallic">Metallic</option>
+                <option value="carbon">Carbon Fiber</option>
+                <option value="pearlescent">Pearlescent</option>
+                <option value="chrome">Chrome</option>
+              </select>
+            </label>
+            <label>Decal Style
+              <select id="cust-decal">
+                <option value="racing_stripe">Racing Stripe</option>
+                <option value="chevron">Chevron</option>
+                <option value="apex_split">Apex Split</option>
+                <option value="none">Clean</option>
+              </select>
+            </label>
+          </div>
+          <h3 class="sub-heading">Saved Designs</h3>
+          <div id="saved-designs-list" class="saved-list"></div>
+        </section>
+
+        <!-- Select Circuit Drawer -->
+        <section id="panel-circuit" class="menu-panel wide hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">WORLD CALENDAR · 18 CIRCUITS</span>
+              <h2>Select Grand Prix Circuit</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div id="circuit-list" class="card-grid"></div>
+        </section>
+
+        <!-- Race Setup Drawer -->
+        <section id="panel-mode" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">WEEKEND FORMAT</span>
+              <h2>Race &amp; Weather Setup</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div class="form-grid">
+            <label>Game Mode
+              <select id="mode-select">
+                <option value="grandprix">Grand Prix</option>
+                <option value="timetrial">Time Trial (Ghost)</option>
+                <option value="practice">Free Practice</option>
+                <option value="qualifying">Qualifying</option>
+                <option value="championship">Championship</option>
+              </select>
+            </label>
+            <label>Laps <input type="number" id="mode-laps" min="1" max="20" value="3" /></label>
+            <label>AI Opponents (0–19) <input type="number" id="mode-ai-count" min="0" max="19" value="7" /></label>
+            <label>Difficulty
+              <select id="mode-difficulty">
+                <option value="beginner">Beginner</option>
+                <option value="intermediate" selected>Intermediate</option>
+                <option value="professional">Professional</option>
+                <option value="expert">Expert</option>
+              </select>
+            </label>
+            <label>Weather
+              <select id="mode-weather">
+                <option value="sunny">Sunny</option>
+                <option value="cloudy">Cloudy</option>
+                <option value="overcast">Overcast</option>
+                <option value="light_rain">Light Rain</option>
+                <option value="heavy_rain">Heavy Rain</option>
+                <option value="foggy">Foggy</option>
+                <option value="dynamic">Dynamic</option>
+              </select>
+            </label>
+            <label>Time of Day
+              <select id="mode-time">
+                <option value="sunrise">Sunrise</option>
+                <option value="morning">Morning</option>
+                <option value="afternoon" selected>Afternoon</option>
+                <option value="sunset">Sunset</option>
+                <option value="night">Night (Floodlights)</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <!-- Leaderboard Drawer -->
+        <section id="panel-leaderboard" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">TIMING RECORDS</span>
+              <h2>Leaderboard &amp; Standings</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div id="leaderboard-table"></div>
+          <h3 class="sub-heading">Championship Standings</h3>
+          <div id="championship-table"></div>
+        </section>
+
+        <!-- Settings Drawer -->
+        <section id="panel-settings" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">PREFERENCES</span>
+              <h2>Graphics &amp; Audio</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div class="form-grid">
+            <label>Graphics Preset
+              <select id="set-quality">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label>Render Scale <input type="range" id="set-scale" min="0.5" max="1.0" step="0.05" /></label>
+            <label>Crowd Density <input type="range" id="set-crowd" min="0.1" max="1.0" step="0.1" /></label>
+            <label>Draw Distance <input type="range" id="set-draw" min="350" max="850" step="50" /></label>
+            <label>Master Volume <input type="range" id="aud-master" min="0" max="1" step="0.05" /></label>
+            <label>Engine Volume <input type="range" id="aud-engine" min="0" max="1" step="0.05" /></label>
+            <label>Environment Volume <input type="range" id="aud-env" min="0" max="1" step="0.05" /></label>
+          </div>
+          <div class="row-gap" style="margin-top:16px;">
+            <button class="btn-secondary" id="btn-fullscreen">Toggle Fullscreen</button>
+            <button class="btn-danger" id="btn-reset-storage">Reset Saved Progress</button>
+          </div>
+        </section>
+
+        <!-- Controls Drawer -->
+        <section id="panel-controls" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">DRIVING ASSISTS</span>
+              <h2>Controls &amp; Handling</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div class="form-grid">
+            <label>Physics Mode
+              <select id="ctrl-physics">
+                <option value="simulation">Simulation</option>
+                <option value="arcade">Arcade</option>
+              </select>
+            </label>
+            <label>Transmission
+              <select id="ctrl-trans">
+                <option value="auto">Automatic</option>
+                <option value="manual">Manual (E / Q)</option>
+              </select>
+            </label>
+            <label>Traction Control <input type="checkbox" id="ctrl-tc" /></label>
+            <label>ABS Braking <input type="checkbox" id="ctrl-abs" /></label>
+            <label>Steering Sensitivity <input type="range" id="ctrl-steer" min="0.5" max="2.5" step="0.1" /></label>
+            <label>Cockpit FOV <input type="range" id="ctrl-fov" min="54" max="88" step="2" /></label>
+          </div>
+          <div class="keybind-grid">
+            <div><kbd>W</kbd>/<kbd>↑</kbd> Accelerate</div>
+            <div><kbd>S</kbd>/<kbd>↓</kbd> Brake</div>
+            <div><kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> Steer</div>
+            <div><kbd>E</kbd>/<kbd>Q</kbd> Shift Up/Down</div>
+            <div><kbd>1</kbd> Cockpit · <kbd>2</kbd> Front · <kbd>3</kbd> Top · <kbd>4</kbd> Chase</div>
+            <div><kbd>C</kbd> Cycle Cam · <kbd>F</kbd> DRS · <kbd>Space</kbd>/<kbd>Shift</kbd> ERS Boost</div>
+            <div><kbd>L</kbd> Racing Line · <kbd>M</kbd> Mini-map · <kbd>R</kbd> Reset Car</div>
+            <div><kbd>P</kbd>/<kbd>Esc</kbd> Pause Menu</div>
+          </div>
+        </section>
+
+        <!-- Replay Drawer -->
+        <section id="panel-replay" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">RACE BROADCAST</span>
+              <h2>Replay Gallery</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <p id="replay-info" style="color:#94a3b8;margin-bottom:14px;">Complete or drive a session to record a replay.</p>
+          <button class="btn-primary" id="btn-launch-replay">Watch Last Session Replay</button>
+        </section>
+      </main>
+    </div>
+
+    <!-- Racing HUD: Clean F1 TV Broadcast Layout (Unobstructed Center Viewport) -->
+    <div id="hud" class="hidden">
+      <!-- Top-Left Authentic F1 TV Broadcast Timing Tower -->
+      <div class="broadcast-tower">
+        <div class="tower-header">
+          <span class="tower-f1-bar"></span>
+          <span class="tower-mode" id="hud-mode-badge">GRAND PRIX</span>
+          <span class="tower-lap mono">LAP <strong id="hud-lap">1 / 3</strong></span>
+        </div>
+        <div class="tower-subrow">
+          <span class="tower-pos mono" id="hud-pos">P1 / 1</span>
+          <span class="tower-fps mono" id="hud-fps">60 FPS</span>
+        </div>
+        <div class="tower-standings" id="hud-tower-list"></div>
+        <div class="tower-timing-strip">
+          <div class="t-row"><span>CUR</span><strong class="mono" id="hud-current-time">0:00.000</strong></div>
+          <div class="t-row"><span>BEST</span><strong class="mono accent" id="hud-best-time">--:--.---</strong></div>
+          <div class="t-row"><span>LAST</span><strong class="mono" id="hud-last-time">--:--.---</strong></div>
+          <div class="sector-bar">
+            <div class="sector-pill" id="sector-1">S1</div>
+            <div class="sector-pill" id="sector-2">S2</div>
+            <div class="sector-pill" id="sector-3">S3</div>
+          </div>
+          <div class="track-status clean" id="track-status">ON TRACK</div>
+        </div>
+      </div>
+
+      <!-- Top-Right Clean Floating Minimap (No Heavy Box) -->
+      <div class="minimap-panel" id="minimap-panel">
+        <canvas id="minimap-canvas" width="168" height="120"></canvas>
+        <div class="minimap-meta">
+          <span id="hud-mfd-text">CLEAR</span>
+          <span><kbd>C</kbd> <strong id="cam-mode-label">CHASE</strong></span>
+        </div>
+      </div>
+
+      <!-- Start Lights Gantry -->
+      <div id="lights-gantry" class="hidden">
+        <div class="light-pod"><div class="light-bulb" id="light-1"></div></div>
+        <div class="light-pod"><div class="light-bulb" id="light-2"></div></div>
+        <div class="light-pod"><div class="light-bulb" id="light-3"></div></div>
+        <div class="light-pod"><div class="light-bulb" id="light-4"></div></div>
+        <div class="light-pod"><div class="light-bulb" id="light-5"></div></div>
+      </div>
+
+      <div id="offtrack-banner" class="hidden">TRACK LIMITS WARNING</div>
+      <div id="wrong-direction-sign" class="hidden">
+        <span class="wd-icon">⚠</span>
+        <span class="wd-text">WRONG DIRECTION — TURN AROUND</span>
+      </div>
+      <div id="stuck-banner" class="hidden">CAR STUCK — RECOVERING TO TRACK...</div>
+      <div id="slipstream-badge" class="hidden">SLIPSTREAM TOW</div>
+
+      <!-- F1 Broadcast Event Toast (Lights Out, Overtake, Fastest Lap, Final Lap) -->
+      <div id="broadcast-toast" class="broadcast-toast hidden">
+        <span class="bt-accent" id="bt-kicker">RACE CONTROL</span>
+        <strong class="bt-title" id="bt-title">LIGHTS OUT AND AWAY WE GO!</strong>
+      </div>
+
+      <!-- Iconic F1 TV Team Radio Widget (Race Engineer Callouts) -->
+      <div id="team-radio-box" class="team-radio-box hidden">
+        <div class="tr-head">
+          <span class="tr-dot"></span>
+          <span class="tr-label">TEAM RADIO</span>
+          <span class="tr-speaker">RACE ENGINEER</span>
+        </div>
+        <div class="tr-wave" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="tr-msg" id="team-radio-msg">"Push now, gap ahead is closing!"</div>
+      </div>
+
+      <!-- Bottom-Left Compact Input Trace (Out of Sightline) -->
+      <div class="input-trace-dock" id="input-telemetry-box">
+        <div class="trace-header">
+          <span class="tag-thr">THR</span>
+          <span class="tag-brk">BRK</span>
+          <span class="tag-str">STR <strong class="mono" id="hud-steer-deg">0.0°</strong></span>
+          <div class="mini-g-wrap" title="Live G-Force">
+            <div class="gforce-ring">
+              <div class="gforce-cross-h"></div>
+              <div class="gforce-cross-v"></div>
+              <div class="gforce-dot" id="hud-g-dot"></div>
+            </div>
+            <span class="gforce-val mono" id="hud-g-val">0.0G</span>
+          </div>
+        </div>
+        <div class="trace-body">
+          <canvas id="input-graph-canvas" width="136" height="42"></canvas>
+          <div class="vpedal-col">
+            <div class="vpedal-bars">
+              <div class="vpedal-track"><div class="vpedal-fill brake" id="hud-brake"></div></div>
+              <div class="vpedal-track"><div class="vpedal-fill throttle" id="hud-throttle"></div></div>
+            </div>
+            <div class="vpedal-assists">
+              <span id="hud-graph-abs">ABS</span>
+              <span id="hud-graph-tc">TC</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Center Sleek F1 Broadcast Telemetry Dock -->
+      <div class="telemetry-dock" id="telemetry-panel">
+        <div class="rpm-leds" id="rpm-leds"></div>
+        <div class="dock-shell">
+          <div class="dock-section tire-sec">
+            <div class="tire-meta">
+              <div class="compound-row">
+                <span class="compound-badge" id="hud-compound-badge">S</span>
+                <span class="compound-name" id="hud-compound-name">SOFT</span>
+              </div>
+              <div class="tire-life">LIFE <strong class="mono" id="hud-tire-wear">100%</strong></div>
+            </div>
+            <div class="tire-grid">
+              <div class="tire-cell"><span class="tire-icon" id="hud-tire-fl"></span><span class="tire-deg mono" id="hud-tire-temp">72°</span></div>
+              <div class="tire-cell"><span class="tire-icon" id="hud-tire-fr"></span><span class="tire-deg mono" id="hud-tire-temp-fr">72°</span></div>
+              <div class="tire-cell"><span class="tire-icon" id="hud-tire-rl"></span><span class="tire-deg mono" id="hud-tire-temp-rl">71°</span></div>
+              <div class="tire-cell"><span class="tire-icon" id="hud-tire-rr"></span><span class="tire-deg mono" id="hud-tire-temp-rr">71°</span></div>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-section fuel-sec">
+            <span class="dock-kicker">FUEL</span>
+            <strong class="fuel-kg mono" id="hud-fuel">40.0 <small>KG</small></strong>
+            <span class="dock-sub mono" id="hud-fuel-laps">-- LAPS</span>
+          </div>
+
+          <div class="dock-section speed-sec">
+            <span class="speed-value mono" id="hud-speed">0</span>
+            <span class="speed-unit">KM/H</span>
+          </div>
+
+          <div class="gear-hero">
+            <span class="gear-value" id="hud-gear">N</span>
+          </div>
+
+          <div class="dock-section delta-sec">
+            <span class="dock-kicker">Δ BEST</span>
+            <span class="delta-value mono" id="hud-delta">--.---</span>
+            <div class="delta-bar-track">
+              <div class="delta-bar-fill" id="hud-delta-fill"></div>
+              <div class="delta-bar-zero"></div>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-section ers-sec">
+            <span class="dock-kicker">DRS · <strong id="hud-drs">READY</strong></span>
+            <span class="ers-val mono" id="hud-ers-val">100<small>%</small></span>
+            <div class="ers-bar-track"><div class="ers-bar-fill" id="hud-ers-bar"></div></div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-section elec-sec">
+            <div class="elec-col"><span class="dock-kicker">TC</span><strong class="mono" id="hud-tc-val">3</strong></div>
+            <div class="elec-col"><span class="dock-kicker">ABS</span><strong class="mono" id="hud-abs-val">3</strong></div>
+            <div class="elec-col"><span class="dock-kicker">BIAS</span><strong class="mono" id="hud-bias-val">56.0</strong></div>
+            <div class="elec-col"><span class="dock-kicker">MAP</span><strong class="mono" id="hud-map-val">1</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Global Interactive Rotary Volume Dial (Docked cleanly in top-right in Menu, bottom-right in Race) -->
+    <div id="volume-dial-widget" class="volume-dial-widget" title="Drag up/down or scroll to adjust volume • Click to mute">
+      <div class="vol-dial-ring" id="vol-dial-control" role="slider" aria-label="Master Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="75" tabindex="0">
+        <svg viewBox="0 0 64 64" class="vol-svg">
+          <circle class="vol-track" cx="32" cy="32" r="24" />
+          <circle class="vol-arc" id="vol-dial-arc" cx="32" cy="32" r="24" />
+        </svg>
+        <div class="vol-knob" id="vol-dial-knob"><span class="vol-pointer"></span></div>
+        <button class="vol-mute-btn" id="vol-mute-btn" type="button" title="Toggle Mute">🔊</button>
+      </div>
+      <div class="vol-meta">
+        <span class="vol-label">VOL</span>
+        <strong class="vol-pct mono" id="vol-dial-pct">75%</strong>
+      </div>
+    </div>
+
+    <!-- Replay Controls Bar -->
+    <div id="replay-bar" class="hud-panel hidden">
+      <button class="btn-secondary" id="rep-play-pause">Pause</button>
+      <button class="btn-secondary" id="rep-speed">1x</button>
+      <button class="btn-secondary" id="rep-cam">Camera</button>
+      <input type="range" id="rep-scrubber" min="0" max="100" value="0" />
+      <button class="btn-danger" id="rep-exit">Exit Replay</button>
+    </div>
+
+    <!-- Pause Menu -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <span class="panel-kicker">SESSION PAUSED</span>
+        <h2>Race Paused</h2>
+        <div class="modal-actions">
+          <button class="btn-primary" id="pause-resume">Resume Race</button>
+          <button class="btn-secondary" id="pause-restart">Restart Race</button>
+          <button class="btn-secondary" id="pause-cam">Change Camera</button>
+          <button class="btn-danger" id="pause-menu">Return to Paddock</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Race Results Modal -->
+    <div id="results-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <div class="f1-logo-mark large"><span class="logo-slash"></span>CHEQUERED FLAG</div>
+        <h2 id="results-title">Finish</h2>
+        <div id="results-summary" class="results-list"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button class="btn-primary" id="results-replay">Watch Replay</button>
+          <button class="btn-secondary" id="results-restart">Race Again</button>
+          <button class="btn-secondary" id="results-menu">Return to Paddock</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+
+</html>
