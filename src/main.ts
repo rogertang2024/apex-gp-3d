@@ -2491,17 +2491,24 @@ function animate(now: number): void {
         const deltaIdx = (nearestIdx - prevIdx + TRACK_SAMPLES) % TRACK_SAMPLES;
         if (deltaIdx < TRACK_SAMPLES / 2) playerTotalProgress += deltaIdx;
 
-        // Auto-repair checkpoints at 25%, 50%, and 75% of the lap
+        // Auto-repair checkpoints at 25%, 50%, and 75% of the lap (restores +25% integrity)
         for (const cp of circuit.checkpoints) {
           if (!triggeredCheckpoints.has(cp.pct) && prevProg < cp.pct && currProg >= cp.pct && currProg - prevProg < 0.2) {
             triggeredCheckpoints.add(cp.pct);
-            playerVehicle.pitRepair();
-            playerVisuals.setDamageState(0, 0, 0);
-            localOnFireAnnounced = false;
+            const beforePct = playerVehicle.getIntegrityPct();
+            playerVehicle.partialRepair(0.25);
+            const afterPct = playerVehicle.getIntegrityPct();
+            playerVisuals.setDamageState(
+              playerVehicle.frontWingDamage,
+              playerVehicle.rearWingDamage,
+              playerVehicle.chassisDamage
+            );
+            if (afterPct >= 15) localOnFireAnnounced = false;
             soundEngine.playBeep(660, 0.14, 0.11);
+            const gained = afterPct - beforePct;
             showBroadcastToast(
               `CHECKPOINT ${Math.round(cp.pct * 100)}%`,
-              'CAR AUTOMATICALLY REPAIRED · 100%',
+              gained > 0 ? `+${gained}% REPAIRED · NOW ${afterPct}%` : 'CAR AT 100% INTEGRITY',
               'green',
               2600
             );

@@ -162,6 +162,23 @@ export class RapierVehicle {
     this.fuelPct = 100;
   }
 
+  /**
+   * Partial checkpoint repair: restores integrity by up to +25% (default 0.25)
+   * proportionally across front wing, rear wing, and chassis damage.
+   */
+  public partialRepair(restoreFrac = 0.25): void {
+    const currentDmg =
+      this.frontWingDamage * 0.42 +
+      this.rearWingDamage * 0.26 +
+      this.chassisDamage * 0.32;
+    if (currentDmg <= 0.0001) return;
+    const targetDmg = Math.max(0, currentDmg - restoreFrac);
+    const scale = targetDmg / currentDmg;
+    this.frontWingDamage *= scale;
+    this.rearWingDamage *= scale;
+    this.chassisDamage *= scale;
+  }
+
   public getIntegrityPct(): number {
     const weighted = this.frontWingDamage * 0.42 + this.rearWingDamage * 0.26 + this.chassisDamage * 0.32;
     return Math.max(0, Math.round((1 - THREE.MathUtils.clamp(weighted, 0, 1)) * 100));
@@ -370,10 +387,17 @@ export class RapierVehicle {
     }
     const gearChanged = this.gear !== this.prevGear;
 
-    // Surface & tire wear grip multiplier
+    // Surface, tire wear & smoke/fire handling degradation multiplier
+    const integrity = this.getIntegrityPct();
+    const isSmoking = integrity <= 68 && integrity >= 15;
+    const isOnFire = integrity < 15;
+    const smokeFireGripMult = isOnFire ? 0.68 : isSmoking ? 0.84 : 1.0;
+    const smokeFirePowerMult = isOnFire ? 0.72 : isSmoking ? 0.88 : 1.0;
+    const smokeFireBrakeMult = isOnFire ? 0.76 : isSmoking ? 0.88 : 1.0;
+
     const wearFactor = 0.85 + (this.tireWearPct / 100) * 0.15;
     const modeAssist = controls.physicsMode === 'arcade' ? 1.18 : 1.0;
-    const surfaceGrip = SURFACE_GRIP[surface] * (this.spec.tireGrip / 90) * wearFactor * modeAssist;
+    const surfaceGrip = SURFACE_GRIP[surface] * (this.spec.tireGrip / 90) * wearFactor * modeAssist * smokeFireGripMult;
 
     // Assisted steering computation with silky-smooth rack filtering
     const targetSteerAngle = this.computeAssistedSteerAngle(
@@ -505,13 +529,13 @@ export class RapierVehicle {
           const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
           const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
           const ersPull = this.ersActive ? 1.24 : 1.0;
-          const engineHealth = 1.0 - this.chassisDamage * 0.14;
+          const engineHealth = (1.0 - this.chassisDamage * 0.14) * smokeFirePowerMult;
           longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull * engineHealth;
         }
       }
 
       if (brk > 0) {
-        const brakePower = (this.spec.braking / 90) * (controls.abs ? 4600 : 5000);
+        const brakePower = (this.spec.braking / 90) * (controls.abs ? 4600 : 5000) * smokeFireBrakeMult;
         if (forwardSpeed > 0.55) {
           // Moving forward: brake hard down to zero
           longForce -= Math.min(brakePower * this.brakeSmoothed, forwardSpeed * 1900);
@@ -554,7 +578,12 @@ export class RapierVehicle {
       );
       const yawError = idealYawRate - av.y;
       const yawGain = controls.physicsMode === 'arcade' ? 9000 : 7200;
-      const yawTorque = THREE.MathUtils.clamp(yawError * yawGain, -26000, 26000);
+      const instabilityWobble = isOnFire
+        ? Math.sin(performance.now() * 0.011) * 4200 + 2100
+        : isSmoking
+        ? Math.sin(performance.now() * 0.007) * 1650 + 650
+        : 0;
+      const yawTorque = THREE.MathUtils.clamp(yawError * yawGain + instabilityWobble, -26000, 26000);
       this.body.addTorque({ x: 0, y: yawTorque, z: 0 }, true);
     }
 
