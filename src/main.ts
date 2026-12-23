@@ -2021,7 +2021,7 @@ function animate(now: number): void {
         const lv = playerVehicle.body.linvel();
         const outVel = lv.x * nx + lv.z * nz;
         if (outVel > 0) {
-          // Glancing barrier rebound + wall-scrape damping (still never moving backwards)
+          // Glancing barrier rebound + wall-scrape damping (allow reversing freely when S/Down is held)
           const rx = (lv.x - 1.25 * outVel * nx) * 0.78;
           const rz = (lv.z - 1.25 * outVel * nz) * 0.78;
           const rNow = playerVehicle.body.rotation();
@@ -2029,7 +2029,7 @@ function animate(now: number): void {
             new THREE.Quaternion(rNow.x, rNow.y, rNow.z, rNow.w)
           );
           const fwdDot = rx * fwdRebound.x + rz * fwdRebound.z;
-          const clampRev = fwdDot < 0 ? -fwdDot : 0;
+          const clampRev = input.brake > 0.05 ? 0 : fwdDot < 0 ? -fwdDot : 0;
           playerVehicle.body.setLinvel(
             {
               x: rx + fwdRebound.x * clampRev,
@@ -2308,7 +2308,14 @@ function animate(now: number): void {
       circuit?.updateAtmosphere?.(now * 0.001, cloudCover);
       weatherSystem.update(dt, pVec, graphics.drawDistance);
       particleSystem.update(dt);
-      speedWindEffect.update(dt, pVec, pQuat, telemetry.speedKmh, weatherSystem.getWetness());
+      speedWindEffect.update(
+        dt,
+        pVec,
+        pQuat,
+        telemetry.speedKmh,
+        weatherSystem.getWetness(),
+        cameraController.mode !== 'top'
+      );
       tireMarkSystem.update(
         dt,
         pVec,

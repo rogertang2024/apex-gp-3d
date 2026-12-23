@@ -195,7 +195,7 @@ export class RapierVehicle {
     const frontSlipLat = vLatBody + yawRateY * (WHEELBASE_M * 0.5);
     const rearSlipLat = vLatBody - yawRateY * (WHEELBASE_M * 0.5);
 
-    const speedFade = THREE.MathUtils.clamp((absSpeed - 5) / 14, 0, 1);
+    const speedFade = forwardSpeed > 0 ? THREE.MathUtils.clamp((absSpeed - 5) / 14, 0, 1) : 0;
     const frontTravelAngle = absSpeed > 3 ? Math.atan2(frontSlipLat, absSpeed) : 0;
     const rearTravelAngle = absSpeed > 3 ? Math.atan2(rearSlipLat, absSpeed) : 0;
 
@@ -432,22 +432,35 @@ export class RapierVehicle {
       const ersTopBonus = this.ersActive ? 18 : 0;
       const maxSpeedMs = (this.spec.maxSpeedKmh + (this.drsActive ? 20 : 0) + ersTopBonus + wakeAdvantage * 45) / 3.6;
 
-      if (!isFront && gas > 0 && forwardSpeed < maxSpeedMs) {
-        const powerScale = (this.spec.powerHp / 1000) * (this.spec.acceleration / 90);
-        const speedFrac = THREE.MathUtils.clamp(forwardSpeed / maxSpeedMs, 0, 1);
-        const taper = Math.max(0.44, 1 - 0.52 * speedFrac);
-        const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
-        const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
-        const ersPull = this.ersActive ? 1.24 : 1.0;
-        longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull;
+      if (gas > 0) {
+        if (forwardSpeed < -0.25) {
+          // Pressing accelerate while reversing brakes smoothly back to standstill first
+          const brakePower = (this.spec.braking / 90) * (controls.abs ? 4600 : 5000);
+          longForce += Math.min(brakePower * this.throttleSmoothed, -forwardSpeed * 2000);
+        } else if (!isFront && forwardSpeed < maxSpeedMs) {
+          const powerScale = (this.spec.powerHp / 1000) * (this.spec.acceleration / 90);
+          const speedFrac = THREE.MathUtils.clamp(Math.max(0, forwardSpeed) / maxSpeedMs, 0, 1);
+          const taper = Math.max(0.44, 1 - 0.52 * speedFrac);
+          const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
+          const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
+          const ersPull = this.ersActive ? 1.24 : 1.0;
+          longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull;
+        }
       }
 
       if (brk > 0) {
         const brakePower = (this.spec.braking / 90) * (controls.abs ? 4600 : 5000);
-        if (forwardSpeed > 0.35) {
+        if (forwardSpeed > 0.55) {
+          // Moving forward: brake hard down to zero
           longForce -= Math.min(brakePower * this.brakeSmoothed, forwardSpeed * 1900);
-        } else if (forwardSpeed < -0.05) {
-          longForce += Math.min(brakePower, -forwardSpeed * 2200);
+        } else if (!isFront && canDrive && gas < 0.1) {
+          // Stopped or already moving backwards: drive in Reverse (up to ~68 km/h)
+          const maxReverseMs = 19.0;
+          if (forwardSpeed > -maxReverseMs) {
+            const revFrac = THREE.MathUtils.clamp(-Math.min(0, forwardSpeed) / maxReverseMs, 0, 1);
+            const revTaper = Math.max(0.32, 1 - 0.65 * revFrac);
+            longForce -= 6800 * revTaper * this.brakeSmoothed;
+          }
         }
       }
 
@@ -464,12 +477,13 @@ export class RapierVehicle {
       );
     }
 
-    // Crisp & Silky-Smooth F1 Bicycle Yaw Authority
-    if (wheelsOnGround >= 2 && forwardSpeed > 1.2) {
+    // Crisp & Silky-Smooth F1 Bicycle Yaw Authority (works cleanly both forward and in reverse!)
+    const absFwdSpeed = Math.abs(forwardSpeed);
+    if (wheelsOnGround >= 2 && absFwdSpeed > 0.8) {
       const sensScale = 0.85 + 0.35 * THREE.MathUtils.clamp(controls.steeringSensitivity, 0.5, 2.5);
       const handlingBalance = (this.spec.handling / 90) * surfaceGrip * sensScale;
-      const maxLatAccel = (30 + 0.0085 * forwardSpeed * forwardSpeed) * handlingBalance * (controls.physicsMode === 'arcade' ? 1.2 : 1.0);
-      const maxYawRate = maxLatAccel / Math.max(6.8, forwardSpeed);
+      const maxLatAccel = (30 + 0.0085 * absFwdSpeed * absFwdSpeed) * handlingBalance * (controls.physicsMode === 'arcade' ? 1.2 : 1.0);
+      const maxYawRate = maxLatAccel / Math.max(5.8, absFwdSpeed);
 
       const idealYawRate = THREE.MathUtils.clamp(
         (forwardSpeed / WHEELBASE_M) * Math.tan(this.steerAngle) * 1.42,
@@ -494,16 +508,13 @@ export class RapierVehicle {
     const aeroDrag = vel.clone().multiplyScalar(-speedMs * dragCoeff);
     this.body.addForce({ x: aeroDrag.x, y: aeroDrag.y, z: aeroDrag.z }, true);
 
-    // Strictly prevent ANY backward motion along the car's reverse axis
+    // Gentle standstill damping only when no throttle or reverse/brake input is held
     const postLv = this.body.linvel();
     const postVel = new THREE.Vector3(postLv.x, postLv.y, postLv.z);
     const postForwardSpeed = postVel.dot(forward);
-    if (postForwardSpeed < 0 || (brk > 0.05 && postForwardSpeed < 0.25)) {
-      const strip = postForwardSpeed < 0 ? -postForwardSpeed : 0;
-      const clampedVel = postVel.clone().addScaledVector(forward, strip);
-      const damp = brk > 0.05 && postForwardSpeed < 0.25 ? 0.75 : 1.0;
+    if (gas < 0.05 && brk < 0.05 && Math.abs(postForwardSpeed) < 0.15) {
       this.body.setLinvel(
-        { x: clampedVel.x * damp, y: postLv.y, z: clampedVel.z * damp },
+        { x: postLv.x * 0.82, y: postLv.y, z: postLv.z * 0.82 },
         true
       );
     }
@@ -535,8 +546,12 @@ export class RapierVehicle {
       rpmRatio = 0.68 + Math.sin(performance.now() * 0.04) * 0.06;
     }
 
+    const isReversing = forwardSpeed < -0.35 || (forwardSpeed <= 0.15 && brk > 0.1 && gas < 0.05 && canDrive);
+    if (isReversing) {
+      rpmRatio = THREE.MathUtils.clamp(0.24 + (Math.abs(forwardSpeed) / 19.0) * 0.62, 0.20, 0.92);
+    }
     const rpm = Math.round(3500 + rpmRatio * 11500);
-    const gearLabel = this.gear === 0 ? 'N' : String(this.gear);
+    const gearLabel = isReversing ? 'R' : this.gear === 0 ? 'N' : String(this.gear);
 
     return {
       speedMs,

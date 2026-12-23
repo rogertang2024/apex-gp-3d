@@ -140,10 +140,10 @@ describe('RapierVehicle Physics', () => {
     }
     expect(tel.speedKmh).toBeLessThan(speedBeforeBrake);
 
-    // Holding brake from standstill must never drive backwards along the car's forward axis
+    // Holding brake/reverse from standstill engages Reverse ('R') and drives backwards smoothly
     vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
     world.step();
-    const zBeforeHoldBrake = vehicle.body.translation().z;
+    const zBeforeReverse = vehicle.body.translation().z;
     for (let i = 0; i < 90; i++) {
       tel = vehicle.step(
         1 / 60,
@@ -155,20 +155,22 @@ describe('RapierVehicle Physics', () => {
       );
       world.step();
     }
-    expect(vehicle.body.translation().z).toBeGreaterThanOrEqual(zBeforeHoldBrake - 0.15);
-    expect(tel.gear).toBeGreaterThanOrEqual(0);
+    expect(vehicle.body.translation().z).toBeLessThan(zBeforeReverse - 2.0);
+    expect(tel.gearLabel).toBe('R');
 
-    // Even if given an external backward velocity impulse, car strictly prevents moving backwards
-    vehicle.body.setLinvel({ x: 0, y: 0, z: -12 }, true);
-    vehicle.step(
-      1 / 60,
-      { throttle: 0, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
-      'asphalt',
-      DEFAULT_CONTROLS,
-      true,
-      false
-    );
-    expect(vehicle.body.linvel().z).toBeGreaterThanOrEqual(-0.001);
+    // Pressing accelerate while reversing brakes smoothly back to forward motion
+    for (let i = 0; i < 90; i++) {
+      tel = vehicle.step(
+        1 / 60,
+        { throttle: 1, brake: 0, steer: 0, drsRequested: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      world.step();
+    }
+    expect(vehicle.body.linvel().z).toBeGreaterThan(2.0);
 
     // ERS Overtake Boost deploys battery for extra speed and recharges under braking
     vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);

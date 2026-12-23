@@ -133,10 +133,11 @@ export class SpeedWindEffect {
     carPos: THREE.Vector3,
     carQuat: THREE.Quaternion,
     speedKmh: number,
-    wetness: number
+    wetness: number,
+    showStreaks = true
   ): void {
-    // Wind streaks appear smoothly above 105 km/h
-    const windIntensity = THREE.MathUtils.clamp((speedKmh - 105) / 185, 0, 1);
+    // Wind streaks appear smoothly above 105 km/h (hidden in top-down camera view)
+    const windIntensity = showStreaks ? THREE.MathUtils.clamp((speedKmh - 105) / 185, 0, 1) : 0;
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(carQuat).normalize();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(carQuat).normalize();
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(carQuat).normalize();
