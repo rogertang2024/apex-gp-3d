@@ -1595,3 +1595,93 @@ export function createWheelBrandTexture(brandName = 'APEX GP'): THREE.CanvasText
   tex.anisotropy = 8;
   return tex;
 }
+
+/**
+ * Painted concrete pit-bay floor marking for trackside Repair Stops.
+ */
+export function createRepairBayFloorTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Dark brushed concrete pit apron
+  ctx.fillStyle = '#1f2530';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle concrete expansion seams
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 2;
+  for (let x = 128; x < w; x += 128) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+
+  // Hazard yellow & green pit-box frame
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(20, 22, w - 40, h - 44);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.setLineDash([22, 16]);
+  ctx.lineWidth = 6;
+  ctx.strokeRect(38, 40, w - 76, h - 80);
+  ctx.setLineDash([]);
+
+  // Center car alignment box + stop arrow
+  ctx.fillStyle = '#facc15';
+  ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('REPAIR PIT', w * 0.5, h * 0.44);
+
+  ctx.fillStyle = '#4ade80';
+  ctx.font = '800 22px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('AUTO REPAIR  •  3 SEC', w * 0.5, h * 0.68);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Overhead high-visibility illuminated gantry sign for trackside Repair Stops.
+ */
+export function createRepairBaySignTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#0c111b';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(0, 0, w, 12);
+  ctx.fillRect(0, h - 12, w, 12);
+
+  // Diagonal hazard corner stripes
+  ctx.fillStyle = '#facc15';
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(14 + i * 16, 26, 8, h - 52);
+    ctx.fillRect(w - 22 - i * 16, 26, 8, h - 52);
+  }
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 46px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('REPAIR STOP', w * 0.5, h * 0.52);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}

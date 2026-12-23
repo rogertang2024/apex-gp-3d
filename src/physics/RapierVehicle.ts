@@ -151,6 +151,17 @@ export class RapierVehicle {
     // Car damage is permanent for the entire race session (resetting to track does NOT repair damage)
   }
 
+  /**
+   * Full pit-crew repair performed inside a trackside Repair Stop bay.
+   */
+  public pitRepair(): void {
+    this.frontWingDamage = 0;
+    this.rearWingDamage = 0;
+    this.chassisDamage = 0;
+    this.tireWearPct = 100;
+    this.fuelPct = 100;
+  }
+
   public getIntegrityPct(): number {
     const weighted = this.frontWingDamage * 0.42 + this.rearWingDamage * 0.26 + this.chassisDamage * 0.32;
     return Math.max(0, Math.round((1 - THREE.MathUtils.clamp(weighted, 0, 1)) * 100));

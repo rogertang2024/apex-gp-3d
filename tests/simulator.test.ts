@@ -518,5 +518,12 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
     expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
     expect(vehicle.getIntegrityPct()).toBe(integrityAfterCrash);
+
+    // Driving into a trackside Repair Stop fully restores car integrity back to 100%
+    vehicle.pitRepair();
+    expect(vehicle.frontWingDamage).toBe(0);
+    expect(vehicle.rearWingDamage).toBe(0);
+    expect(vehicle.chassisDamage).toBe(0);
+    expect(vehicle.getIntegrityPct()).toBe(100);
   });
 });

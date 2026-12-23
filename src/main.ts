@@ -25,7 +25,7 @@ import {
 import { RapierVehicle, VehicleTelemetry } from './physics/RapierVehicle';
 import { evaluateSlipstreamWake } from './physics/AeroWake';
 import { CollisionCarState, resolveCarCollisions } from './physics/CarCollisions';
-import { BARRIER_OFFSET, buildCircuit, CIRCUIT_CATALOG, CircuitBuildResult, TRACK_SAMPLES } from './tracks/CircuitBuilder';
+import { BARRIER_OFFSET, buildCircuit, CIRCUIT_CATALOG, CircuitBuildResult, RepairStopZone, TRACK_SAMPLES } from './tracks/CircuitBuilder';
 import { buildEnvironment, EnvironmentController } from './environment/EnvironmentBuilder';
 import { CameraController } from './cameras/CameraController';
 import { WeatherSystem } from './weather/WeatherSystem';
@@ -267,6 +267,10 @@ let stuckTimer = 0;
 let lastRaceRank = 99;
 let lastCollisionDamageMs = 0;
 let localOnFireAnnounced = false;
+let activeRepairStop: RepairStopZone | null = null;
+let repairTimerSec = 0;
+let repairCooldownSec = 0;
+let repairToastAccum = 0;
 let broadcastToastTimer: number | null = null;
 
 function showBroadcastToast(
@@ -710,6 +714,10 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   wrongDirectionTimer = 0;
   stuckTimer = 0;
   localOnFireAnnounced = false;
+  activeRepairStop = null;
+  repairTimerSec = 0;
+  repairCooldownSec = 0;
+  repairToastAccum = 0;
   $('wrong-direction-sign').classList.add('hidden');
   $('stuck-banner').classList.add('hidden');
   currentLapGhostBuffer = [];
@@ -1534,6 +1542,25 @@ function drawMinimap(): void {
   minimapCtx.stroke();
   minimapCtx.restore();
 
+  // 4b. Trackside Repair Stop Bays ('R' emerald marker badge)
+  for (const stop of circuit.repairStops) {
+    const sx = stop.center.x * scale + ox;
+    const sz = stop.center.z * scale + oz;
+    minimapCtx.fillStyle = '#22c55e';
+    minimapCtx.strokeStyle = '#05080f';
+    minimapCtx.lineWidth = 1.6;
+    minimapCtx.beginPath();
+    minimapCtx.arc(sx, sz, 5.2, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCtx.stroke();
+    minimapCtx.font = '900 7px "Arial Black", sans-serif';
+    minimapCtx.fillStyle = '#05080f';
+    minimapCtx.textAlign = 'center';
+    minimapCtx.textBaseline = 'middle';
+    minimapCtx.fillText('P', sx, sz + 0.5);
+  }
+  minimapCtx.textBaseline = 'alphabetic';
+
   // 5. AI Opponent Dots (dark-ringed cyan)
   for (const ai of aiRacers) {
     const ax = ai.position.x * scale + ox;
@@ -1855,9 +1882,9 @@ function animate(now: number): void {
     }
 
     const rawInput = inputManager.poll(controlSettings.controllerSensitivity);
-    const overlayBlockingDrive = !pauseOverlay.classList.contains('hidden') || localRaceFinished;
+    const overlayBlockingDrive = !pauseOverlay.classList.contains('hidden') || localRaceFinished || activeRepairStop !== null;
     const input = overlayBlockingDrive
-      ? { ...rawInput, throttle: 0, brake: localRaceFinished ? 0.65 : 0.25, steer: 0, boost: false }
+      ? { ...rawInput, throttle: 0, brake: localRaceFinished ? 0.65 : activeRepairStop !== null ? 0 : 0.25, steer: 0, boost: false }
       : rawInput;
     let telemetry: VehicleTelemetry | null = null;
 
@@ -2059,9 +2086,17 @@ function animate(now: number): void {
       rapierWorld.step();
 
       // Strict guardrail clamp so car can NEVER tunnel through the barricades off-track at 330+ km/h
+      // (widened cleanly across open drive-in Repair Stop bay entries!)
       const bt = playerVehicle.body.translation();
       const sCheck = circuit.querySurface(bt.x, bt.z, nearestIdx);
-      const maxAllowedDist = BARRIER_OFFSET - 1.15;
+      const latSign =
+        (bt.x - sCheck.point.pos.x) * sCheck.point.normal.x +
+          (bt.z - sCheck.point.pos.z) * sCheck.point.normal.z >=
+        0
+          ? 1
+          : -1;
+      const inRepairOpening = circuit.isInsideRepairOpening(sCheck.index, latSign);
+      const maxAllowedDist = inRepairOpening ? BARRIER_OFFSET + 6.0 : BARRIER_OFFSET - 1.15;
       if (sCheck.dist > maxAllowedDist) {
         const dx = bt.x - sCheck.point.pos.x;
         const dz = bt.z - sCheck.point.pos.z;
@@ -2174,8 +2209,88 @@ function animate(now: number): void {
       }
     }
 
+    if (repairCooldownSec > 0) {
+      repairCooldownSec = Math.max(0, repairCooldownSec - dt);
+    }
+
+    // Check entry into any trackside Repair Stop Bay (open side-of-road garage with pit crew)
+    if (!activeRepairStop && repairCooldownSec <= 0 && canDrive && !localRaceFinished) {
+      const btPit = playerVehicle.body.translation();
+      for (const stop of circuit.repairStops) {
+        const dx = btPit.x - stop.center.x;
+        const dz = btPit.z - stop.center.z;
+        const along = Math.abs(dx * stop.tangent.x + dz * stop.tangent.z);
+        const across = (dx * stop.normal.x + dz * stop.normal.z) * stop.side;
+        if (along < 10.5 && across > -3.8 && across < 3.6) {
+          activeRepairStop = stop;
+          repairTimerSec = 3.0;
+          repairToastAccum = 0.25;
+          showBroadcastToast('REPAIR STOP', 'PIT CREW REPAIRING · 3.0s', 'green', 900);
+          break;
+        }
+      }
+    }
+
+    // Hold car cleanly in bay during the 3-second repair stop, animate pit crew & sparks, then return to track at 100%!
+    if (activeRepairStop) {
+      const stop = activeRepairStop;
+      const qStop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), stop.heading);
+      playerVehicle.body.setTranslation(
+        { x: stop.center.x, y: stop.center.y + 0.56, z: stop.center.z },
+        true
+      );
+      playerVehicle.body.setRotation({ x: qStop.x, y: qStop.y, z: qStop.z, w: qStop.w }, true);
+      playerVehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      playerVehicle.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      physicsAccum = 0;
+
+      repairTimerSec -= dt;
+      repairToastAccum += dt;
+      if (repairToastAccum >= 0.2 && repairTimerSec > 0) {
+        repairToastAccum = 0;
+        showBroadcastToast('REPAIR STOP', `PIT CREW REPAIRING · ${repairTimerSec.toFixed(1)}s`, 'green', 600);
+      }
+
+      // Emit occasional wrench/impact-gun repair sparks around the car
+      if (Math.random() < 0.35) {
+        const sp = stop.center.clone().add(
+          new THREE.Vector3((Math.random() - 0.5) * 2.1, 0.35, (Math.random() - 0.5) * 4.2).applyQuaternion(qStop)
+        );
+        particleSystem.emit(sp, new THREE.Vector3(0, 1.5, 0), 'spark', 2);
+      }
+
+      if (repairTimerSec <= 0) {
+        playerVehicle.pitRepair();
+        playerVisuals.setDamageState(0, 0, 0);
+        localOnFireAnnounced = false;
+        playerVehicle.resetTo(stop.rejoinPos, stop.heading);
+        cameraController.snapTo(stop.rejoinPos, qStop);
+        activeRepairStop = null;
+        repairCooldownSec = 6.0;
+        showBroadcastToast('PIT STOP COMPLETE', 'CAR FULLY REPAIRED · BACK ON TRACK', 'green', 2400);
+      }
+    }
+
+    // Animate pit crew mechanics across all Repair Stop Bays (sprint to car while repairing, return home when idle)
+    for (const stop of circuit.repairStops) {
+      const isWorking = activeRepairStop === stop;
+      for (const cm of stop.crew) {
+        const target = isWorking ? cm.workPos : cm.homePos;
+        cm.group.position.lerp(target, Math.min(1, dt * (isWorking ? 5.5 : 3.2)));
+        if (isWorking) {
+          cm.group.position.y = Math.abs(Math.sin(now * 0.016 + cm.phase)) * 0.08;
+          cm.leftArm.rotation.x = -0.85 + Math.sin(now * 0.028 + cm.phase) * 0.45;
+          cm.rightArm.rotation.x = -0.85 - Math.sin(now * 0.028 + cm.phase) * 0.45;
+        } else {
+          cm.group.position.y = 0;
+          cm.leftArm.rotation.x = Math.sin(now * 0.003 + cm.phase) * 0.08;
+          cm.rightArm.rotation.x = -Math.sin(now * 0.003 + cm.phase) * 0.08;
+        }
+      }
+    }
+
     // Automatic unstuck detection: if trying to drive/turn while pinned at < 5 km/h for 1.8s, recover onto track
-    if (telemetry) {
+    if (telemetry && !activeRepairStop) {
       const tryingToMove = canDrive && (input.throttle > 0.1 || Math.abs(input.steer) > 0.1);
       if (tryingToMove && telemetry.speedKmh < 5) {
         stuckTimer += dt;

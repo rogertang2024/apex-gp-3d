@@ -12,6 +12,8 @@ import {
   createFiaRunoffTexture,
   createGrassTexture,
   createPitBuildingFacadeTexture,
+  createRepairBayFloorTexture,
+  createRepairBaySignTexture,
   createUrbanGroundTexture,
 } from '../utils/textures';
 
@@ -31,6 +33,27 @@ export interface TrackSample {
   curvature: number;
 }
 
+export interface RepairStopCrewMember {
+  group: THREE.Group;
+  homePos: THREE.Vector3;
+  workPos: THREE.Vector3;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  phase: number;
+}
+
+export interface RepairStopZone {
+  id: string;
+  sampleIdx: number;
+  side: 1 | -1;
+  center: THREE.Vector3;
+  tangent: THREE.Vector3;
+  normal: THREE.Vector3;
+  heading: number;
+  rejoinPos: THREE.Vector3;
+  crew: RepairStopCrewMember[];
+}
+
 export interface CircuitBuildResult {
   definition: CircuitDefinition;
   points: TrackSample[];
@@ -39,6 +62,8 @@ export interface CircuitBuildResult {
   asphaltMat: THREE.MeshStandardMaterial;
   wetOverlayMat: THREE.MeshStandardMaterial;
   racingLineMesh: THREE.Mesh;
+  repairStops: RepairStopZone[];
+  isInsideRepairOpening: (sampleIdx: number, side: number) => boolean;
   querySurface: (x: number, z: number, hintIdx?: number) => {
     index: number;
     dist: number;
@@ -79,7 +104,8 @@ function buildRibbonMeshData(
   points: TrackSample[],
   innerOffset: number,
   outerOffset: number,
-  yOffset: number
+  yOffset: number,
+  skipSegment?: (i: number) => boolean
 ): { geometry: THREE.BufferGeometry; positions: Float32Array; indices: number[] } {
   const n = points.length;
   const posArr: number[] = [];
@@ -101,7 +127,7 @@ function buildRibbonMeshData(
     posArr.push(ix, iy, iz, ox, oy, oz);
     uvs.push(0, vCoord, 1, vCoord);
 
-    if (i < n) {
+    if (i < n && (!skipSegment || !skipSegment(i))) {
       const base = i * 2;
       indices.push(base, base + 1, base + 2);
       indices.push(base + 1, base + 3, base + 2);
@@ -398,12 +424,66 @@ export function buildCircuit(
     new THREE.Mesh(buildRibbonMeshData(points, TRACK_HALF_WIDTH, TRACK_HALF_WIDTH + CURB_WIDTH, 0.045).geometry, curbMat)
   );
 
-  // Realistic Multi-Layer Continuous FIA Barricades (Sloped Concrete + Tecpro Strip + Wire Catch-Fence + Stanchions)
+  // Pick 2 straight-section Repair Stop Bays on the sides of the road (with open barrier entries)
+  const startIdx = Math.floor(TRACK_SAMPLES * 0.04);
+  const repairStops: RepairStopZone[] = [];
+  const circularIdxDist = (a: number, b: number): number => {
+    const diff = Math.abs(a - b);
+    return Math.min(diff, TRACK_SAMPLES - diff);
+  };
+  const REPAIR_OPENING_HALF = 5; // Opens ~10 sample segments for a wide, easy drive-in bay
+
+  const isInsideRepairOpening = (sampleIdx: number, side: number): boolean => {
+    for (const stop of repairStops) {
+      if (stop.side === side && circularIdxDist(sampleIdx, stop.sampleIdx) <= REPAIR_OPENING_HALF) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Select straightest sample near 28% and 68% of the lap
+  for (const [k, targetFrac] of [
+    [0, 0.28],
+    [1, 0.68],
+  ] as const) {
+    const baseIdx = (startIdx + Math.floor(TRACK_SAMPLES * targetFrac)) % TRACK_SAMPLES;
+    let bestIdx = baseIdx;
+    let bestCurv = Infinity;
+    for (let offset = -36; offset <= 36; offset++) {
+      const cand = (baseIdx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
+      const cVal = Math.abs(points[cand].curvature);
+      if (cVal < bestCurv) {
+        bestCurv = cVal;
+        bestIdx = cand;
+      }
+    }
+    const side: 1 | -1 = k === 0 ? 1 : -1;
+    const pt = points[bestIdx];
+    const heading = Math.atan2(pt.tangent.x, pt.tangent.z);
+    const bayCenter = pt.pos.clone().addScaledVector(pt.normal, side * (BARRIER_OFFSET + 3.4));
+    const rejoinPt = points[(bestIdx + 9) % TRACK_SAMPLES];
+    const rejoinPos = rejoinPt.pos.clone().addScaledVector(rejoinPt.normal, side * 3.5);
+    repairStops.push({
+      id: `repair-bay-${k + 1}`,
+      sampleIdx: bestIdx,
+      side,
+      center: bayCenter,
+      tangent: pt.tangent.clone(),
+      normal: pt.normal.clone(),
+      heading,
+      rejoinPos,
+      crew: [],
+    });
+  }
+
+  // Realistic Multi-Layer Continuous FIA Barricades (with clean drive-in openings at each Repair Stop)
   const buildVerticalRibbon = (
     offsetBottom: number,
     offsetTop: number,
     yBottom: number,
-    yTop: number
+    yTop: number,
+    skipSegment?: (i: number) => boolean
   ): THREE.BufferGeometry => {
     const n = points.length;
     const posArr: number[] = [];
@@ -418,7 +498,7 @@ export function buildCircuit(
       const tz = p.pos.z + p.normal.z * offsetTop;
       posArr.push(bx, yBottom, bz, tx, yTop, tz);
       uvArr.push(u, 0, u, 1);
-      if (i < n) {
+      if (i < n && (!skipSegment || !skipSegment(i))) {
         const base = i * 2;
         idxArr.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
       }
@@ -460,28 +540,29 @@ export function buildCircuit(
   const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
 
   for (const side of [-1, 1]) {
+    const skipBay = (idx: number) => isInsideRepairOpening(idx, side);
     const innerFoot = side * BARRIER_OFFSET;
     const innerTop = side * (BARRIER_OFFSET + 0.18);
     const outerTop = side * (BARRIER_OFFSET + 0.78);
     const outerFoot = side * (BARRIER_OFFSET + 0.92);
 
     // Track-facing sloped Jersey/Tecpro barrier face
-    const innerWall = new THREE.Mesh(buildVerticalRibbon(innerFoot, innerTop, 0.0, 1.18), barrierWallMat);
+    const innerWall = new THREE.Mesh(buildVerticalRibbon(innerFoot, innerTop, 0.0, 1.18, skipBay), barrierWallMat);
     innerWall.castShadow = true;
     innerWall.receiveShadow = true;
 
     // Top steel/concrete cap
-    const topCap = new THREE.Mesh(buildRibbonMeshData(points, innerTop, outerTop, 1.18).geometry, barrierCapMat);
+    const topCap = new THREE.Mesh(buildRibbonMeshData(points, innerTop, outerTop, 1.18, skipBay).geometry, barrierCapMat);
     topCap.castShadow = true;
     topCap.receiveShadow = true;
 
     // Outer backing wall
-    const outerWall = new THREE.Mesh(buildVerticalRibbon(outerFoot, outerTop, 0.0, 1.18), barrierCapMat);
+    const outerWall = new THREE.Mesh(buildVerticalRibbon(outerFoot, outerTop, 0.0, 1.18, skipBay), barrierCapMat);
     outerWall.receiveShadow = true;
 
     // Continuous wire-mesh FIA catch-fence rising above the concrete wall
     const fence = new THREE.Mesh(
-      buildVerticalRibbon(side * (BARRIER_OFFSET + 0.48), side * (BARRIER_OFFSET + 0.32), 1.18, 3.45),
+      buildVerticalRibbon(side * (BARRIER_OFFSET + 0.48), side * (BARRIER_OFFSET + 0.32), 1.18, 3.45, skipBay),
       catchFenceMat
     );
 
@@ -497,6 +578,10 @@ export function buildCircuit(
     const p2 = points[(i + barrierStep) % TRACK_SAMPLES];
 
     for (const side of [-1, 1]) {
+      // Leave physical & visual opening at each Repair Stop Bay so player can drive right in
+      if (isInsideRepairOpening(i, side) || isInsideRepairOpening((i + 2) % TRACK_SAMPLES, side)) {
+        continue;
+      }
       const a = p1.pos.clone().addScaledVector(p1.normal, side * (BARRIER_OFFSET + 1.4));
       const b = p2.pos.clone().addScaledVector(p2.normal, side * (BARRIER_OFFSET + 1.4));
       const mid = a.clone().add(b).multiplyScalar(0.5);
@@ -546,8 +631,156 @@ export function buildCircuit(
   overhangInst.instanceMatrix.needsUpdate = true;
   scene.add(postInst, overhangInst);
 
+  // Build 3D Drive-In Repair Stop Bays with Overhead Sign, Tire Racks, Tool Carts & 4 Animated Pit Crew Mechanics
+  const repairFloorTex = createRepairBayFloorTexture();
+  const repairSignTex = createRepairBaySignTexture();
+  const bayApronMat = new THREE.MeshStandardMaterial({
+    map: repairFloorTex,
+    roughness: 0.72,
+    metalness: 0.12,
+  });
+  const bayWallMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.55, metalness: 0.25 });
+  const bayTrimMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.45 });
+  const bayRoofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
+  const baySignMat = new THREE.MeshBasicMaterial({ map: repairSignTex, side: THREE.DoubleSide });
+  const entryArrowMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  const crewSuitMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
+  const crewHelmetMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.18, metalness: 0.25 });
+  const crewVisorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.8 });
+  const redBoxMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.45 });
+  const tireStackMat = new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.88 });
+
+  for (const stop of repairStops) {
+    const bayGroup = new THREE.Group();
+    bayGroup.position.set(stop.center.x, stop.center.y, stop.center.z);
+    bayGroup.rotation.y = stop.heading;
+    const sDir = stop.side; // +1 means outer wall is +X in bay-local space
+
+    // Concrete pull-in repair apron connecting seamlessly to the asphalt shoulder
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 28), bayApronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.rotation.z = sDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    apron.position.set(-sDir * 1.4, 0.036, 0);
+    apron.receiveShadow = true;
+    bayGroup.add(apron);
+
+    // Back wall, angled side pillars & cantilevered pit canopy roof
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 18), bayWallMat);
+    backWall.position.set(sDir * 3.8, 1.9, 0);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    bayGroup.add(backWall);
+
+    // Neon green repair-bay frame strip on back wall
+    const wallStrip = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 17.8), bayTrimMat);
+    wallStrip.position.set(sDir * 3.75, 3.4, 0);
+    bayGroup.add(wallStrip);
+
+    // Roof canopy + front overhead REPAIR STOP sign facing oncoming drivers
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.28, 18.4), bayRoofMat);
+    roof.position.set(sDir * 0.65, 3.85, 0);
+    roof.castShadow = true;
+    bayGroup.add(roof);
+
+    for (const pz of [-8.2, 8.2]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.85, 0.35), bayRoofMat);
+      col.position.set(-sDir * 2.4, 1.92, pz);
+      bayGroup.add(col);
+    }
+
+    const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 1.35), baySignMat);
+    signBoard.position.set(sDir * 0.4, 4.7, -8.9);
+    signBoard.rotation.y = Math.PI;
+    const signBack = signBoard.clone();
+    signBack.position.z = 8.9;
+    signBack.rotation.y = 0;
+    bayGroup.add(signBoard, signBack);
+
+    // Pit props: red tool cart + 2 spare F1 tire stacks
+    const toolCart = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 2.2), redBoxMat);
+    toolCart.position.set(sDir * 2.8, 0.52, -4.8);
+    bayGroup.add(toolCart);
+    for (let t = 0; t < 3; t++) {
+      const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.34, 16), tireStackMat);
+      spareTire.position.set(sDir * 2.8, 0.17 + t * 0.34, 5.2);
+      bayGroup.add(spareTire);
+    }
+
+    // Glowing entry chevron arrows leading off the main asphalt into the bay
+    for (let a = 0; a < 3; a++) {
+      const arrowPt = points[(stop.sampleIdx - 12 + a * 4 + TRACK_SAMPLES) % TRACK_SAMPLES];
+      const arrowAngle = Math.atan2(arrowPt.tangent.x, arrowPt.tangent.z);
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.1, 3), entryArrowMat);
+      arrow.rotation.x = Math.PI / 2;
+      arrow.rotation.z = -arrowAngle - stop.side * 0.32;
+      arrow.position
+        .copy(arrowPt.pos)
+        .addScaledVector(arrowPt.normal, stop.side * (TRACK_HALF_WIDTH - 2.2 + a * 2.4));
+      arrow.position.y = arrowPt.pos.y + 0.055;
+      scene.add(arrow);
+    }
+
+    // Rapier solid back wall behind the bay so cars stay contained inside the repair stop
+    const bwWorld = stop.center.clone().addScaledVector(stop.normal, sDir * 4.4);
+    const bwQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, stop.heading, 0));
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.6, 2.2, 9.5)
+        .setTranslation(bwWorld.x, 1.6, bwWorld.z)
+        .setRotation({ x: bwQ.x, y: bwQ.y, z: bwQ.z, w: bwQ.w })
+        .setRestitution(0.2)
+    );
+
+    // 4 articulated Pit Crew Mechanics standing beside the bay (run in when repairing!)
+    const crewSpecs = [
+      { hx: sDir * 2.2, hz: -2.4, wx: 0.0, wz: 2.85 },  // Front jack / nose wing
+      { hx: sDir * 2.2, hz: 2.4, wx: 0.0, wz: -2.95 },  // Rear wing mechanic
+      { hx: sDir * 2.2, hz: -0.9, wx: sDir * 1.45, wz: 0.35 },  // Sidepod / wheel outer
+      { hx: sDir * 2.2, hz: 0.9, wx: -sDir * 1.45, wz: 0.35 },  // Sidepod / wheel inner
+    ];
+
+    crewSpecs.forEach((cs, idx) => {
+      const mg = new THREE.Group();
+      const legGeo = new THREE.BoxGeometry(0.16, 0.72, 0.16);
+      const legL = new THREE.Mesh(legGeo, crewSuitMat);
+      legL.position.set(-0.11, 0.36, 0);
+      const legR = new THREE.Mesh(legGeo, crewSuitMat);
+      legR.position.set(0.11, 0.36, 0);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.24), crewSuitMat);
+      torso.position.set(0, 1.02, 0);
+      torso.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), crewHelmetMat);
+      head.position.set(0, 1.48, 0);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.14), crewVisorMat);
+      visor.position.set(0, 1.49, 0.11);
+
+      const armGeo = new THREE.BoxGeometry(0.12, 0.52, 0.12);
+      const leftArm = new THREE.Mesh(armGeo, crewSuitMat);
+      leftArm.position.set(-0.27, 1.05, 0.12);
+      const rightArm = new THREE.Mesh(armGeo, crewSuitMat);
+      rightArm.position.set(0.27, 1.05, 0.12);
+
+      mg.add(legL, legR, torso, head, visor, leftArm, rightArm);
+      const homePos = new THREE.Vector3(cs.hx, 0, cs.hz);
+      const workPos = new THREE.Vector3(cs.wx, 0, cs.wz);
+      mg.position.copy(homePos);
+      // Face inward toward the repair box
+      mg.rotation.y = sDir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      bayGroup.add(mg);
+
+      stop.crew.push({
+        group: mg,
+        homePos,
+        workPos,
+        leftArm,
+        rightArm,
+        phase: idx * 1.4,
+      });
+    });
+
+    scene.add(bayGroup);
+  }
+
   // Start / Finish Line, Starting Grid & Gantry
-  const startIdx = Math.floor(TRACK_SAMPLES * 0.04);
   const sf = points[startIdx];
   const sfAngle = Math.atan2(sf.tangent.x, sf.tangent.z);
 
@@ -866,6 +1099,8 @@ export function buildCircuit(
     asphaltMat,
     wetOverlayMat,
     racingLineMesh,
+    repairStops,
+    isInsideRepairOpening,
     querySurface,
     setWetness,
     updateAtmosphere,
