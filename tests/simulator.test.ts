@@ -13,6 +13,16 @@ import { TireMarkSystem } from '../src/rendering/TireMarkSystem';
 import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
 import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
 import {
+  clampAiCountForPlayers,
+  generateRoomCode,
+  gridSlotForPlayer,
+  normalizeRoomCode,
+  packSnapshot,
+  rankRacers,
+  sanitizePlayerName,
+  unpackSnapshot,
+} from '../src/multiplayer/protocol';
+import {
   CollisionCarState,
   computeObbOverlap2D,
   MIN_CAR_LONGITUDINAL_GAP,
@@ -424,5 +434,58 @@ describe('F1 Circuit Catalog (18 Real-World Inspired Circuits)', () => {
       }
       expect(minDist, `${circuit.id} (${circuit.inspiration}) min non-adjacent clearance`).toBeGreaterThanOrEqual(MIN_SEP);
     }
+  });
+});
+
+describe('Online Multiplayer Protocol, Grid Slots & Standings', () => {
+  it('generates and normalizes unambiguous room codes', () => {
+    const code = generateRoomCode();
+    expect(code).toHaveLength(5);
+    expect(normalizeRoomCode(` ${code.toLowerCase()} `)).toBe(code);
+    // Rejects ambiguous 0/O and 1/I/L characters or too-short strings
+    expect(normalizeRoomCode('AB01')).toBeNull();
+    expect(normalizeRoomCode('A2B')).toBeNull();
+  });
+
+  it('packs and unpacks car snapshots losslessly to 3 decimals', () => {
+    const packed = packSnapshot({
+      px: 12.3456,
+      py: 0.55,
+      pz: -88.9123,
+      qx: 0,
+      qy: 0.7071,
+      qz: 0,
+      qw: 0.7071,
+      speed: 78.42,
+      prog: 1420.5,
+      lap: 2,
+      steer: -0.1234,
+    });
+    const unpacked = unpackSnapshot(packed);
+    expect(unpacked).not.toBeNull();
+    expect(unpacked!.px).toBeCloseTo(12.346, 3);
+    expect(unpacked!.pz).toBeCloseTo(-88.912, 3);
+    expect(unpacked!.speed).toBeCloseTo(78.42, 2);
+    expect(unpacked!.lap).toBe(2);
+    expect(unpackSnapshot(['bad'])).toBeNull();
+  });
+
+  it('assigns non-overlapping grid slots for up to 4 players + AI within 20-car grid', () => {
+    const effAi = clampAiCountForPlayers(19, 4);
+    expect(effAi).toBe(16);
+    const humanSlots = [0, 1, 2, 3].map((idx) => gridSlotForPlayer(idx, effAi));
+    expect(humanSlots).toEqual([16, 17, 18, 19]);
+    expect(new Set(humanSlots).size).toBe(4);
+  });
+
+  it('ranks finished drivers by finish time ahead of still-racing cars', () => {
+    const ordered = rankRacers([
+      { id: 'ai-1', prog: 2950, finished: false },
+      { id: 'p2', prog: 2880, finished: true, finishTimeSec: 184.2 },
+      { id: 'p1', prog: 2885, finished: true, finishTimeSec: 181.9 },
+      { id: 'p3', prog: 2700, finished: false },
+    ]);
+    expect(ordered.map((r) => r.id)).toEqual(['p1', 'p2', 'ai-1', 'p3']);
+    expect(sanitizePlayerName('  <Alex>  ')).toBe('Alex');
   });
 });

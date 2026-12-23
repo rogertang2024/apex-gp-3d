@@ -39,7 +39,17 @@ export interface AiRacer {
     canDrive: boolean,
     allRacers: AiRacer[],
     wetness: number,
-    playerTarget?: PlayerObstructionTarget
+    playerTarget?: PlayerObstructionTarget,
+    extraTargets?: PlayerObstructionTarget[]
+  ) => void;
+  /** Multiplayer clients: place this AI car exactly where the host simulated it. */
+  applyNetState: (
+    pos: THREE.Vector3,
+    quat: THREE.Quaternion,
+    speedMs: number,
+    totalProgress: number,
+    lap: number,
+    dt: number
   ) => void;
   syncKinematicCollider: () => void;
   applyCollisionState: (newPos: THREE.Vector3, newSpeedMs: number) => void;
@@ -129,7 +139,8 @@ export function createAiRacers(
         canDrive: boolean,
         allRacers: AiRacer[],
         wetness: number,
-        playerTarget?: PlayerObstructionTarget
+        playerTarget?: PlayerObstructionTarget,
+        extraTargets?: PlayerObstructionTarget[]
       ) {
         if (!canDrive) {
           syncAiMeshes(this);
@@ -230,6 +241,11 @@ export function createAiRacers(
         if (playerTarget) {
           considerObstacle(playerTarget.position, playerTarget.speedMs, playerTarget.lateralOffset, true);
         }
+        if (extraTargets) {
+          for (const t of extraTargets) {
+            considerObstacle(t.position, t.speedMs, t.lateralOffset, true);
+          }
+        }
 
         this.lateralOffset += (this.targetLateralOffset - this.lateralOffset) * Math.min(1, dt * 3.2);
 
@@ -279,6 +295,35 @@ export function createAiRacers(
           z: this.quaternion.z,
           w: this.quaternion.w,
         });
+      },
+      applyNetState(
+        pos: THREE.Vector3,
+        quat: THREE.Quaternion,
+        speedMs: number,
+        totalProgress: number,
+        lap: number,
+        dt: number
+      ) {
+        // Smooth toward the host's authoritative pose; snap if it jumped far (e.g. a big lag spike).
+        if (this.position.distanceToSquared(pos) > 25 * 25) {
+          this.position.copy(pos);
+          this.quaternion.copy(quat);
+        } else {
+          const k = 1 - Math.exp(-dt * 16);
+          this.position.lerp(pos, k);
+          this.quaternion.slerp(quat, k);
+        }
+        this.speedMs = speedMs;
+        this.totalProgress = totalProgress;
+        this.lap = lap;
+        const surf = circuit.querySurface(this.position.x, this.position.z, this.progressIdx);
+        this.progressIdx = surf.index;
+        progressFloat = surf.index;
+        this.lateralOffset =
+          (this.position.x - surf.point.pos.x) * surf.point.normal.x +
+          (this.position.z - surf.point.pos.z) * surf.point.normal.z;
+        this.targetLateralOffset = this.lateralOffset;
+        this.wheelSpin += (this.speedMs / 0.355) * dt;
       },
       applyCollisionState(newPos: THREE.Vector3, newSpeedMs: number) {
         this.position.set(newPos.x, this.position.y, newPos.z);

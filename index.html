@@ -40,6 +40,7 @@
           <button class="nav-btn" data-panel="panel-customize">Livery</button>
           <button class="nav-btn" data-panel="panel-circuit">Circuits</button>
           <button class="nav-btn" data-panel="panel-mode">Race Setup</button>
+          <button class="nav-btn" data-panel="panel-multiplayer">Multiplayer</button>
           <button class="nav-btn" data-panel="panel-leaderboard">Standings</button>
           <button class="nav-btn" data-panel="panel-settings">Settings</button>
           <button class="nav-btn" data-panel="panel-controls">Controls</button>
@@ -215,6 +216,54 @@
               </select>
             </label>
           </div>
+        </section>
+
+        <!-- Online Multiplayer Drawer -->
+        <section id="panel-multiplayer" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">ONLINE · UP TO 4 PLAYERS</span>
+              <h2>Race With Friends</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+
+          <div class="form-grid">
+            <label>Your Driver Name <input type="text" id="mp-name" maxlength="16" placeholder="Driver" /></label>
+          </div>
+
+          <div id="mp-setup" class="mp-setup">
+            <div class="mp-card">
+              <h3 class="sub-heading">Host a Race</h3>
+              <p class="mp-hint">Create a room and share the code. The circuit, laps, AI cars, difficulty, and weather come from your <strong>Race Setup</strong>.</p>
+              <button class="btn-primary" id="mp-host-btn">Create Room</button>
+            </div>
+            <div class="mp-card">
+              <h3 class="sub-heading">Join a Friend</h3>
+              <p class="mp-hint">Type the room code your friend gave you.</p>
+              <div class="mp-join-row">
+                <input type="text" id="mp-code-input" maxlength="8" placeholder="ROOM CODE" autocomplete="off" spellcheck="false" />
+                <button class="btn-primary" id="mp-join-btn">Join</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="mp-room" class="mp-room hidden">
+            <div class="mp-code-box">
+              <span class="mp-code-label">ROOM CODE</span>
+              <span class="mp-code mono" id="mp-room-code">-----</span>
+              <button class="btn-secondary" id="mp-copy-btn">Copy</button>
+            </div>
+            <div id="mp-settings-summary" class="mp-hint"></div>
+            <h3 class="sub-heading">Drivers</h3>
+            <div id="mp-player-list" class="saved-list"></div>
+            <div class="row-gap mp-actions">
+              <button class="btn-primary" id="mp-start-btn">Start Online Race</button>
+              <button class="btn-danger" id="mp-leave-btn">Leave Room</button>
+            </div>
+          </div>
+
+          <div id="mp-status" class="mp-status"></div>
         </section>
 
         <!-- Leaderboard Drawer -->

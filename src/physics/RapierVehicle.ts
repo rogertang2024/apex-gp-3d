@@ -372,11 +372,18 @@ export class RapierVehicle {
     this.body.resetTorques(true);
 
     // 4-Wheel Forces Pass 2
+    const comRaw = typeof this.body.worldCom === 'function' ? this.body.worldCom() : pos;
     for (let i = 0; i < 4; i++) {
       if (!inContact[i]) continue;
       const worldAttach = worldAttaches[i];
-      const wVelRaw = this.body.velocityAtPoint({ x: worldAttach.x, y: worldAttach.y, z: worldAttach.z });
-      const wVel = new THREE.Vector3(wVelRaw.x, wVelRaw.y, wVelRaw.z);
+      const rx = worldAttach.x - comRaw.x;
+      const ry = worldAttach.y - comRaw.y;
+      const rz = worldAttach.z - comRaw.z;
+      const wVel = new THREE.Vector3(
+        vel.x + (av.y * rz - av.z * ry),
+        vel.y + (av.z * rx - av.x * rz),
+        vel.z + (av.x * ry - av.y * rx)
+      );
 
       const suspVel = wVel.dot(up);
       let suspForce = springK * compressions[i] - damperC * suspVel + arbTransfer[i];
