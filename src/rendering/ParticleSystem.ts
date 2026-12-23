@@ -69,11 +69,11 @@ export class ParticleSystem {
     this.puffGeo.setAttribute('color', new THREE.BufferAttribute(this.puffColors, 3));
 
     const puffMat = new THREE.PointsMaterial({
-      size: 1.55,
+      size: 1.85,
       map: createSoftPuffTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.68,
       alphaTest: 0.01,
       depthWrite: false,
       sizeAttenuation: true,
@@ -194,7 +194,7 @@ export class ParticleSystem {
         : kind === 'spray'
         ? new THREE.Color(0xcbdcf0)
         : kind === 'damage_smoke'
-        ? new THREE.Color(0x282d36)
+        ? new THREE.Color(0x3b424f)
         : new THREE.Color(0xdbe2ea);
 
     for (let i = 0; i < count; i++) {
@@ -202,15 +202,15 @@ export class ParticleSystem {
       this.nextPuffIdx = (this.nextPuffIdx + 1) % this.maxPuffs;
       const p = this.puffs[idx];
 
-      // Emit near engine cover for damage_smoke, or left/right rear tire tracks otherwise
+      // Emit near engine cover / exhaust for damage_smoke, or left/right rear tire tracks otherwise
       const side = kind === 'damage_smoke' ? 0 : (i % 2 === 0 ? -1 : 1) * 0.72;
-      p.x = pos.x + side + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.28 : 0.45);
-      p.y = pos.y + (kind === 'damage_smoke' ? 0.48 : 0.12) + Math.random() * 0.16;
-      p.z = pos.z + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.35 : 0.55);
-      p.vx = vel.x * 0.18 + (Math.random() - 0.5) * 2.2;
-      p.vy = (kind === 'damage_smoke' ? 1.35 : 0.85) + Math.random() * 1.45;
-      p.vz = vel.z * 0.18 + (Math.random() - 0.5) * 2.2;
-      p.maxLife = kind === 'damage_smoke' ? 1.05 : kind === 'smoke' ? 0.75 : 0.62;
+      p.x = pos.x + side + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.36 : 0.45);
+      p.y = pos.y + (kind === 'damage_smoke' ? 0.42 : 0.12) + Math.random() * 0.22;
+      p.z = pos.z + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.42 : 0.55);
+      p.vx = vel.x * 0.16 + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 2.6 : 2.2);
+      p.vy = (kind === 'damage_smoke' ? 1.85 : 0.85) + Math.random() * 1.65;
+      p.vz = vel.z * 0.16 + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 2.6 : 2.2);
+      p.maxLife = kind === 'damage_smoke' ? 1.45 : kind === 'smoke' ? 0.75 : 0.62;
       p.life = p.maxLife;
       const shade = 0.86 + Math.random() * 0.2;
       p.r = baseColor.r * shade;

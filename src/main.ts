@@ -314,8 +314,6 @@ const inputManager = new InputManager({
       const pt = circuit.points[nearestIdx];
       const heading = Math.atan2(pt.tangent.x, pt.tangent.z);
       playerVehicle.resetTo(pt.pos, heading);
-      playerVisuals?.setDamageState(0, 0, 0);
-      showBroadcastToast('PIT CREW REPAIR', 'CAR RESTORED TO 100%', 'green', 1800);
     }
   },
   onToggleMinimap: () => {
@@ -1964,7 +1962,7 @@ function animate(now: number): void {
               playerVehicle.chassisDamage
             );
             if (res.wingBroken) {
-              showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN · PRESS R TO REPAIR', 'amber', 2600);
+              showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN!', 'amber', 2600);
             }
           }
           // Apply 3D wing & bodywork damage to any hit AI car as well!
@@ -2101,7 +2099,7 @@ function animate(now: number): void {
               playerVehicle.chassisDamage
             );
             if (res.wingBroken) {
-              showBroadcastToast('BARRIER IMPACT', 'WING ENDPLATE DAMAGED · PRESS R TO REPAIR', 'amber', 2600);
+              showBroadcastToast('BARRIER IMPACT', 'WING ENDPLATE BROKEN!', 'amber', 2600);
             }
           }
 
@@ -2178,7 +2176,6 @@ function animate(now: number): void {
           const forwardHeading = Math.atan2(surf.point.tangent.x, surf.point.tangent.z);
           const recoverPos = surf.point.pos.clone();
           playerVehicle.resetTo(recoverPos, forwardHeading);
-          playerVisuals.setDamageState(0, 0, 0);
           cameraController.snapTo(
             recoverPos,
             new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), forwardHeading)
@@ -2270,16 +2267,35 @@ function animate(now: number): void {
           particleSystem.emit(pVec, velVec, 'spark', 2);
         }
       }
-      // Heavy mechanical chassis damage emits dark smoke wisps from engine cover (local + online friends)
-      if (telemetry.chassisDamage > 0.48 && Math.random() < 0.35) {
-        const engSmokePos = new THREE.Vector3(0, 0.35, -1.15).applyQuaternion(pQuat).add(pVec);
-        particleSystem.emit(engSmokePos, velVec, 'damage_smoke', 1);
+      // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the engine cover (player, friends & AI)
+      const localTotalDmg = (100 - telemetry.integrityPct) / 100;
+      if (localTotalDmg >= 0.32) {
+        const smokeSeverity = THREE.MathUtils.clamp((localTotalDmg - 0.32) / 0.45, 0, 1);
+        if (Math.random() < 0.55 + smokeSeverity * 0.45) {
+          const engSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(pQuat).add(pVec);
+          const puffCount = smokeSeverity > 0.65 ? 3 : smokeSeverity > 0.3 ? 2 : 1;
+          particleSystem.emit(engSmokePos, velVec, 'damage_smoke', puffCount);
+        }
       }
       for (const rc of remoteCars.values()) {
-        if (rc.bodyDamage > 0.48 && Math.random() < 0.30) {
-          const rcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rc.quaternion);
-          const rcSmokePos = new THREE.Vector3(0, 0.35, -1.15).applyQuaternion(rc.quaternion).add(rc.position);
-          particleSystem.emit(rcSmokePos, rcFwd.multiplyScalar(rc.speedMs), 'damage_smoke', 1);
+        if (rc.totalDamage >= 0.32) {
+          const rcSev = THREE.MathUtils.clamp((rc.totalDamage - 0.32) / 0.45, 0, 1);
+          if (Math.random() < 0.5 + rcSev * 0.45) {
+            const rcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rc.quaternion);
+            const rcSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(rc.quaternion).add(rc.position);
+            particleSystem.emit(rcSmokePos, rcFwd.multiplyScalar(rc.speedMs), 'damage_smoke', rcSev > 0.5 ? 2 : 1);
+          }
+        }
+      }
+      for (const ai of aiRacers) {
+        const aiTotalDmg = ai.frontDamage * 0.42 + ai.rearDamage * 0.26 + ai.bodyDamage * 0.32;
+        if (aiTotalDmg >= 0.32 && ai.position.distanceToSquared(pVec) < 22500) {
+          const aiSev = THREE.MathUtils.clamp((aiTotalDmg - 0.32) / 0.45, 0, 1);
+          if (Math.random() < 0.5 + aiSev * 0.45) {
+            const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
+            const aiSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(ai.quaternion).add(ai.position);
+            particleSystem.emit(aiSmokePos, aiFwd.multiplyScalar(ai.speedMs), 'damage_smoke', aiSev > 0.5 ? 2 : 1);
+          }
         }
       }
 

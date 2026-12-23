@@ -492,8 +492,8 @@ describe('Online Multiplayer Protocol, Grid Slots & Standings', () => {
   });
 });
 
-describe('Collision Damage & Repair Physics', () => {
-  it('accumulates localized wing and chassis damage on hard impacts and restores to 100% on reset', async () => {
+describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => {
+  it('accumulates localized wing and chassis damage on hard impacts and keeps damage permanent on reset', async () => {
     await RAPIER.init();
     const world = new RAPIER.World({ x: 0, y: -9.82, z: 0 });
     world.createCollider(RAPIER.ColliderDesc.cuboid(200, 1, 200).setTranslation(0, -1, 0));
@@ -511,13 +511,12 @@ describe('Collision Damage & Repair Physics', () => {
     expect(hit1.addedDmg).toBeGreaterThan(0.3);
     expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
     expect(hit1.wingBroken).toBe(true);
-    expect(vehicle.getIntegrityPct()).toBeLessThan(80);
+    const integrityAfterCrash = vehicle.getIntegrityPct();
+    expect(integrityAfterCrash).toBeLessThan(80);
 
-    // Resetting car repairs all aero and chassis damage back to 100%
+    // Resetting car to track must NOT repair any aero or chassis damage
     vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
-    expect(vehicle.frontWingDamage).toBe(0);
-    expect(vehicle.rearWingDamage).toBe(0);
-    expect(vehicle.chassisDamage).toBe(0);
-    expect(vehicle.getIntegrityPct()).toBe(100);
+    expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
+    expect(vehicle.getIntegrityPct()).toBe(integrityAfterCrash);
   });
 });

@@ -148,13 +148,7 @@ export class RapierVehicle {
     this.longG = 0;
     this.drsActive = false;
     this.ersActive = false;
-    this.repairDamage();
-  }
-
-  public repairDamage(): void {
-    this.frontWingDamage = 0;
-    this.rearWingDamage = 0;
-    this.chassisDamage = 0;
+    // Car damage is permanent for the entire race session (resetting to track does NOT repair damage)
   }
 
   public getIntegrityPct(): number {

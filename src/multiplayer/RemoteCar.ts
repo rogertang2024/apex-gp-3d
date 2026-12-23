@@ -25,6 +25,7 @@ export class RemoteCar {
   public finishTimeSec = 0;
   public hasState = false;
   public bodyDamage = 0;
+  public totalDamage = 0;
 
   private target = new THREE.Vector3();
   private targetQuat = new THREE.Quaternion();
@@ -61,8 +62,11 @@ export class RemoteCar {
     this.totalProgress = s.prog;
     this.lap = s.lap;
     this.targetSteer = s.steer;
+    const fDmg = s.frontDmg ?? 0;
+    const rDmg = s.rearDmg ?? 0;
     this.bodyDamage = s.bodyDmg ?? 0;
-    this.visuals.setDamageState(s.frontDmg ?? 0, s.rearDmg ?? 0, this.bodyDamage);
+    this.totalDamage = fDmg * 0.42 + rDmg * 0.26 + this.bodyDamage * 0.32;
+    this.visuals.setDamageState(fDmg, rDmg, this.bodyDamage);
     this.lastSnapMs = nowMs;
     if (!this.hasState) {
       // First packet: snap so the car doesn't slide in from the spawn point.
