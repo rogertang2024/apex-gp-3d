@@ -266,6 +266,7 @@ let wrongDirectionTimer = 0;
 let stuckTimer = 0;
 let lastRaceRank = 99;
 let lastCollisionDamageMs = 0;
+let localOnFireAnnounced = false;
 let broadcastToastTimer: number | null = null;
 
 function showBroadcastToast(
@@ -392,6 +393,7 @@ function buildWorldForCircuit(circuitId: string): void {
     'gravel-pebbles',
     'floor-sparks',
     'carbon-debris',
+    'engine-fire',
   ]);
   for (let i = scene.children.length - 1; i >= 0; i--) {
     const child = scene.children[i];
@@ -707,6 +709,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   wrongDirection = false;
   wrongDirectionTimer = 0;
   stuckTimer = 0;
+  localOnFireAnnounced = false;
   $('wrong-direction-sign').classList.add('hidden');
   $('stuck-banner').classList.add('hidden');
   currentLapGhostBuffer = [];
@@ -1756,9 +1759,13 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
   const dmgSec = $('hud-dmg-sec');
   dmgSec.classList.toggle('hidden', !showDmg);
   if (showDmg) {
+    const isOnFire = tel.integrityPct < 15;
     dmgSec.classList.toggle('critical', tel.integrityPct < 62);
-    $('hud-dmg-label').textContent =
-      tel.frontWingDamage >= 0.45 || tel.rearWingDamage >= 0.45 ? 'WING DMG' : 'DAMAGE';
+    $('hud-dmg-label').textContent = isOnFire
+      ? 'ON FIRE'
+      : tel.frontWingDamage >= 0.45 || tel.rearWingDamage >= 0.45
+      ? 'WING DMG'
+      : 'DAMAGE';
     $('hud-dmg-val').textContent = `${tel.integrityPct}%`;
   }
 
@@ -2268,22 +2275,41 @@ function animate(now: number): void {
         }
       }
       // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the engine cover (player, friends & AI)
+      // Once integrity drops under 15%, the car catches fire with glowing flames, embers & thick smoke!
       const localTotalDmg = (100 - telemetry.integrityPct) / 100;
+      const localOnFire = telemetry.integrityPct < 15;
+      if (localOnFire && !localOnFireAnnounced) {
+        localOnFireAnnounced = true;
+        showBroadcastToast('CRITICAL DAMAGE', 'ENGINE ON FIRE!', 'red', 3200);
+      }
       if (localTotalDmg >= 0.32) {
         const smokeSeverity = THREE.MathUtils.clamp((localTotalDmg - 0.32) / 0.45, 0, 1);
         if (Math.random() < 0.55 + smokeSeverity * 0.45) {
           const engSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(pQuat).add(pVec);
-          const puffCount = smokeSeverity > 0.65 ? 3 : smokeSeverity > 0.3 ? 2 : 1;
+          const puffCount = localOnFire ? 4 : smokeSeverity > 0.65 ? 3 : smokeSeverity > 0.3 ? 2 : 1;
           particleSystem.emit(engSmokePos, velVec, 'damage_smoke', puffCount);
+        }
+      }
+      if (localOnFire) {
+        const firePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(pQuat).add(pVec);
+        particleSystem.emit(firePos, velVec, 'fire', 4);
+        if (Math.random() < 0.45) {
+          particleSystem.emit(firePos, velVec, 'spark', 1);
         }
       }
       for (const rc of remoteCars.values()) {
         if (rc.totalDamage >= 0.32) {
           const rcSev = THREE.MathUtils.clamp((rc.totalDamage - 0.32) / 0.45, 0, 1);
+          const rcOnFire = rc.totalDamage > 0.85;
           if (Math.random() < 0.5 + rcSev * 0.45) {
             const rcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rc.quaternion);
+            const rcVel = rcFwd.multiplyScalar(rc.speedMs);
             const rcSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(rc.quaternion).add(rc.position);
-            particleSystem.emit(rcSmokePos, rcFwd.multiplyScalar(rc.speedMs), 'damage_smoke', rcSev > 0.5 ? 2 : 1);
+            particleSystem.emit(rcSmokePos, rcVel, 'damage_smoke', rcOnFire ? 3 : rcSev > 0.5 ? 2 : 1);
+            if (rcOnFire) {
+              const rcFirePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(rc.quaternion).add(rc.position);
+              particleSystem.emit(rcFirePos, rcVel, 'fire', 3);
+            }
           }
         }
       }
@@ -2291,10 +2317,16 @@ function animate(now: number): void {
         const aiTotalDmg = ai.frontDamage * 0.42 + ai.rearDamage * 0.26 + ai.bodyDamage * 0.32;
         if (aiTotalDmg >= 0.32 && ai.position.distanceToSquared(pVec) < 22500) {
           const aiSev = THREE.MathUtils.clamp((aiTotalDmg - 0.32) / 0.45, 0, 1);
+          const aiOnFire = aiTotalDmg > 0.85;
           if (Math.random() < 0.5 + aiSev * 0.45) {
             const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
+            const aiVel = aiFwd.multiplyScalar(ai.speedMs);
             const aiSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(ai.quaternion).add(ai.position);
-            particleSystem.emit(aiSmokePos, aiFwd.multiplyScalar(ai.speedMs), 'damage_smoke', aiSev > 0.5 ? 2 : 1);
+            particleSystem.emit(aiSmokePos, aiVel, 'damage_smoke', aiOnFire ? 3 : aiSev > 0.5 ? 2 : 1);
+            if (aiOnFire) {
+              const aiFirePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(ai.quaternion).add(ai.position);
+              particleSystem.emit(aiFirePos, aiVel, 'fire', 3);
+            }
           }
         }
       }

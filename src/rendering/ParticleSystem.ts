@@ -52,6 +52,14 @@ export class ParticleSystem {
   private debrisInst: THREE.InstancedMesh;
   private nextDebrisIdx = 0;
 
+  private fires: PuffParticle[] = [];
+  private maxFires = 180;
+  private firePositions: Float32Array;
+  private fireColors: Float32Array;
+  private fireGeo: THREE.BufferGeometry;
+  private firePoints: THREE.Points;
+  private nextFireIdx = 0;
+
   private dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Scene) {
@@ -144,14 +152,61 @@ export class ParticleSystem {
     }
     this.debrisInst.instanceMatrix.needsUpdate = true;
     scene.add(this.debrisInst);
+
+    // 5. Additive engine-fire flames (glowing yellow -> orange -> red) when car integrity drops under 15%
+    this.firePositions = new Float32Array(this.maxFires * 3);
+    this.fireColors = new Float32Array(this.maxFires * 3);
+    for (let i = 0; i < this.maxFires; i++) {
+      this.firePositions[i * 3 + 1] = -999;
+      this.fires.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.4, r: 1, g: 0.6, b: 0.1 });
+    }
+    this.fireGeo = new THREE.BufferGeometry();
+    this.fireGeo.setAttribute('position', new THREE.BufferAttribute(this.firePositions, 3));
+    this.fireGeo.setAttribute('color', new THREE.BufferAttribute(this.fireColors, 3));
+    const fireMat = new THREE.PointsMaterial({
+      size: 1.45,
+      map: createSoftPuffTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.92,
+      alphaTest: 0.01,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.firePoints = new THREE.Points(this.fireGeo, fireMat);
+    this.firePoints.name = 'engine-fire';
+    this.firePoints.frustumCulled = false;
+    scene.add(this.firePoints);
   }
 
   public emit(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
-    kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke',
+    kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke' | 'fire',
     count = 2
   ): void {
+    if (kind === 'fire') {
+      for (let i = 0; i < count; i++) {
+        const idx = this.nextFireIdx;
+        this.nextFireIdx = (this.nextFireIdx + 1) % this.maxFires;
+        const f = this.fires[idx];
+        f.x = pos.x + (Math.random() - 0.5) * 0.48;
+        f.y = pos.y + 0.16 + Math.random() * 0.24;
+        f.z = pos.z + (Math.random() - 0.5) * 0.56;
+        f.vx = vel.x * 0.28 + (Math.random() - 0.5) * 1.9;
+        f.vy = 1.65 + Math.random() * 2.1;
+        f.vz = vel.z * 0.28 + (Math.random() - 0.5) * 1.9;
+        f.maxLife = 0.24 + Math.random() * 0.22;
+        f.life = f.maxLife;
+        // Randomize hot yellow-orange core color
+        const heat = Math.random();
+        f.r = 1.0;
+        f.g = 0.45 + heat * 0.48;
+        f.b = 0.06 + heat * 0.20;
+      }
+      return;
+    }
     if (kind === 'debris') {
       for (let i = 0; i < count; i++) {
         const idx = this.nextDebrisIdx;
@@ -358,6 +413,35 @@ export class ParticleSystem {
     if (debrisDirty) {
       this.debrisInst.instanceMatrix.needsUpdate = true;
     }
+
+    let fireDirty = false;
+    for (let i = 0; i < this.maxFires; i++) {
+      const f = this.fires[i];
+      if (f.life > 0) {
+        fireDirty = true;
+        f.life -= dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.z += f.vz * dt;
+        f.vx *= Math.max(0, 1 - dt * 3.0);
+        f.vz *= Math.max(0, 1 - dt * 3.0);
+        f.vy += 1.2 * dt;
+
+        const ratio = Math.max(0, f.life / f.maxLife);
+        this.firePositions[i * 3] = f.x;
+        this.firePositions[i * 3 + 1] = f.life > 0 ? f.y : -999;
+        this.firePositions[i * 3 + 2] = f.z;
+
+        // Fade hot white-yellow -> blazing orange -> deep crimson as flame rises
+        this.fireColors[i * 3] = f.r * Math.min(1, ratio * 1.45);
+        this.fireColors[i * 3 + 1] = f.g * ratio * ratio;
+        this.fireColors[i * 3 + 2] = f.b * ratio * ratio * ratio;
+      }
+    }
+    if (fireDirty) {
+      this.fireGeo.attributes.position.needsUpdate = true;
+      this.fireGeo.attributes.color.needsUpdate = true;
+    }
   }
 
   public clear(): void {
@@ -393,5 +477,11 @@ export class ParticleSystem {
       this.debrisInst.setMatrixAt(i, this.dummy.matrix);
     }
     this.debrisInst.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.maxFires; i++) {
+      this.fires[i].life = 0;
+      this.firePositions[i * 3 + 1] = -999;
+    }
+    this.fireGeo.attributes.position.needsUpdate = true;
   }
 }
