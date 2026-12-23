@@ -75,13 +75,17 @@ export interface CarSnapshot {
   qy: number;
   qz: number;
   qw: number;
-  /** Forward speed in m/s. */
+  /** Signed forward speed in m/s (negative when reversing). */
   speed: number;
   /** Total track progress in samples (used for race positions). */
   prog: number;
   lap: number;
   /** Steering angle (radians) for wheel visuals. */
   steer: number;
+  /** Localized 3D visual damage states (0..1). */
+  frontDmg?: number;
+  rearDmg?: number;
+  bodyDmg?: number;
 }
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
@@ -92,6 +96,7 @@ export function packSnapshot(s: CarSnapshot): number[] {
     round3(s.px), round3(s.py), round3(s.pz),
     round3(s.qx), round3(s.qy), round3(s.qz), round3(s.qw),
     round3(s.speed), round3(s.prog), s.lap, round3(s.steer),
+    round3(s.frontDmg ?? 0), round3(s.rearDmg ?? 0), round3(s.bodyDmg ?? 0),
   ];
 }
 
@@ -100,10 +105,14 @@ export function unpackSnapshot(a: unknown): CarSnapshot | null {
   for (let i = 0; i < 11; i++) {
     if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null;
   }
+  const optNum = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   return {
     px: a[0], py: a[1], pz: a[2],
     qx: a[3], qy: a[4], qz: a[5], qw: a[6],
     speed: a[7], prog: a[8], lap: a[9], steer: a[10],
+    frontDmg: optNum(a[11]),
+    rearDmg: optNum(a[12]),
+    bodyDmg: optNum(a[13]),
   };
 }
 

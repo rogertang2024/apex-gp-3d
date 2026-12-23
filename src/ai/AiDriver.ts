@@ -53,7 +53,10 @@ export interface AiRacer {
     speedMs: number,
     totalProgress: number,
     lap: number,
-    dt: number
+    dt: number,
+    frontDmg?: number,
+    rearDmg?: number,
+    bodyDmg?: number
   ) => void;
   syncKinematicCollider: () => void;
   applyCollisionState: (newPos: THREE.Vector3, newSpeedMs: number) => void;
@@ -326,7 +329,10 @@ export function createAiRacers(
         speedMs: number,
         totalProgress: number,
         lap: number,
-        dt: number
+        dt: number,
+        frontDmg = 0,
+        rearDmg = 0,
+        bodyDmg = 0
       ) {
         // Smooth toward the host's authoritative pose; snap if it jumped far (e.g. a big lag spike).
         if (this.position.distanceToSquared(pos) > 25 * 25) {
@@ -340,6 +346,12 @@ export function createAiRacers(
         this.speedMs = speedMs;
         this.totalProgress = totalProgress;
         this.lap = lap;
+        if (frontDmg !== this.frontDamage || rearDmg !== this.rearDamage || bodyDmg !== this.bodyDamage) {
+          this.frontDamage = frontDmg;
+          this.rearDamage = rearDmg;
+          this.bodyDamage = bodyDmg;
+          this.visuals.setDamageState(frontDmg, rearDmg, bodyDmg);
+        }
         const surf = circuit.querySurface(this.position.x, this.position.z, this.progressIdx);
         this.progressIdx = surf.index;
         progressFloat = surf.index;

@@ -1870,7 +1870,10 @@ function animate(now: number): void {
             snap.speed,
             snap.prog,
             snap.lap,
-            dt
+            dt,
+            snap.frontDmg ?? 0,
+            snap.rearDmg ?? 0,
+            snap.bodyDmg ?? 0
           );
         }
       }
@@ -2267,10 +2270,17 @@ function animate(now: number): void {
           particleSystem.emit(pVec, velVec, 'spark', 2);
         }
       }
-      // Heavy mechanical chassis damage emits dark smoke wisps from engine cover
+      // Heavy mechanical chassis damage emits dark smoke wisps from engine cover (local + online friends)
       if (telemetry.chassisDamage > 0.48 && Math.random() < 0.35) {
         const engSmokePos = new THREE.Vector3(0, 0.35, -1.15).applyQuaternion(pQuat).add(pVec);
         particleSystem.emit(engSmokePos, velVec, 'damage_smoke', 1);
+      }
+      for (const rc of remoteCars.values()) {
+        if (rc.bodyDamage > 0.48 && Math.random() < 0.30) {
+          const rcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rc.quaternion);
+          const rcSmokePos = new THREE.Vector3(0, 0.35, -1.15).applyQuaternion(rc.quaternion).add(rc.position);
+          particleSystem.emit(rcSmokePos, rcFwd.multiplyScalar(rc.speedMs), 'damage_smoke', 1);
+        }
       }
 
       // Sync AI visuals + wet rooster-tail spray & rain light pulse
@@ -2362,6 +2372,7 @@ function animate(now: number): void {
       // Broadcast local car snapshot (& host AI snapshots) at 20 Hz during online races
       if (netSession.isActive && now - lastNetSendMs >= 1000 / NET_SEND_HZ) {
         lastNetSendMs = now;
+        const signedFwdSpeed = velVec.dot(new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat));
         netSession.sendLocalState(
           packSnapshot({
             px: t.x,
@@ -2371,10 +2382,13 @@ function animate(now: number): void {
             qy: r.y,
             qz: r.z,
             qw: r.w,
-            speed: telemetry.speedMs,
+            speed: signedFwdSpeed,
             prog: playerTotalProgress,
             lap,
             steer: telemetry.steerAngle,
+            frontDmg: telemetry.frontWingDamage,
+            rearDmg: telemetry.rearWingDamage,
+            bodyDmg: telemetry.chassisDamage,
           })
         );
         if (netSession.isHost && aiRacers.length > 0) {
@@ -2392,6 +2406,9 @@ function animate(now: number): void {
                 prog: ai.totalProgress,
                 lap: ai.lap,
                 steer: 0,
+                frontDmg: ai.frontDamage,
+                rearDmg: ai.rearDamage,
+                bodyDmg: ai.bodyDamage,
               })
             )
           );
