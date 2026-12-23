@@ -205,10 +205,15 @@ export function createAiRacers(
           }
         }
 
-        const aiDmgFactor = 1.0 - (this.frontDamage * 0.09 + this.rearDamage * 0.07 + this.bodyDamage * 0.08);
+        const aiTotalDmg = this.frontDamage * 0.42 + this.rearDamage * 0.26 + this.bodyDamage * 0.32;
+        const aiIsOnFire = aiTotalDmg > 0.85;
+        const aiIsSmoking = !aiIsOnFire && aiTotalDmg >= 0.32;
+        const aiDmgSpeedMult = aiIsOnFire ? 0.48 : aiIsSmoking ? 0.74 : 1.0;
+        const aiDmgAccelMult = aiIsOnFire ? 0.42 : aiIsSmoking ? 0.68 : 1.0;
+        const aiDmgFactor = (1.0 - (this.frontDamage * 0.09 + this.rearDamage * 0.07 + this.bodyDamage * 0.08)) * aiDmgSpeedMult;
         let targetSpeed = Math.min(
           (spec.maxSpeedKmh / 3.6) * diffScale * skillJitter * wetFactor * aiDmgFactor,
-          cornerCapMs * cornerDiffFactor * wetFactor * (1.0 - this.frontDamage * 0.12)
+          cornerCapMs * cornerDiffFactor * wetFactor * (1.0 - this.frontDamage * 0.12) * aiDmgSpeedMult
         );
 
         // Avoidance + lead-car braking + clean racing room for overtaking cars
@@ -274,9 +279,16 @@ export function createAiRacers(
           }
         }
 
-        this.lateralOffset += (this.targetLateralOffset - this.lateralOffset) * Math.min(1, dt * 3.2);
+        // Damaged AI cars weave/struggle to hold their racing line when smoking or on fire
+        const aiWeave = aiIsOnFire
+          ? Math.sin(progressFloat * 0.35 + i * 2.1) * 1.9
+          : aiIsSmoking
+          ? Math.sin(progressFloat * 0.22 + i * 1.7) * 0.85
+          : 0;
+        const desiredLat = THREE.MathUtils.clamp(this.targetLateralOffset + aiWeave, -7.2, 7.2);
+        this.lateralOffset += (desiredLat - this.lateralOffset) * Math.min(1, dt * (aiIsOnFire ? 1.8 : aiIsSmoking ? 2.4 : 3.2));
 
-        const accelScale = (spec.acceleration / 88) * (0.86 + diffScale * 0.24);
+        const accelScale = (spec.acceleration / 88) * (0.86 + diffScale * 0.24) * aiDmgAccelMult;
         const launchAccel = (this.speedMs < 35 ? 24.0 + (this.speedMs / 35) * 10.0 : 34.0) * accelScale;
         const accel = this.speedMs < targetSpeed ? launchAccel : -44;
         this.speedMs = THREE.MathUtils.clamp(this.speedMs + accel * dt, 0, 108);

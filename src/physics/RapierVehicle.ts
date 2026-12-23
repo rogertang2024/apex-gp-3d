@@ -163,10 +163,10 @@ export class RapierVehicle {
   }
 
   /**
-   * Partial checkpoint repair: restores integrity by up to +25% (default 0.25)
+   * Partial checkpoint repair: restores integrity by up to +15% (default 0.15)
    * proportionally across front wing, rear wing, and chassis damage.
    */
-  public partialRepair(restoreFrac = 0.25): void {
+  public partialRepair(restoreFrac = 0.15): void {
     const currentDmg =
       this.frontWingDamage * 0.42 +
       this.rearWingDamage * 0.26 +
@@ -387,13 +387,13 @@ export class RapierVehicle {
     }
     const gearChanged = this.gear !== this.prevGear;
 
-    // Surface, tire wear & smoke/fire handling degradation multiplier
+    // Surface, tire wear & heavy smoke/fire handling degradation multiplier
     const integrity = this.getIntegrityPct();
     const isSmoking = integrity <= 68 && integrity >= 15;
     const isOnFire = integrity < 15;
-    const smokeFireGripMult = isOnFire ? 0.68 : isSmoking ? 0.84 : 1.0;
-    const smokeFirePowerMult = isOnFire ? 0.72 : isSmoking ? 0.88 : 1.0;
-    const smokeFireBrakeMult = isOnFire ? 0.76 : isSmoking ? 0.88 : 1.0;
+    const smokeFireGripMult = isOnFire ? 0.50 : isSmoking ? 0.72 : 1.0;
+    const smokeFirePowerMult = isOnFire ? 0.55 : isSmoking ? 0.78 : 1.0;
+    const smokeFireBrakeMult = isOnFire ? 0.62 : isSmoking ? 0.80 : 1.0;
 
     const wearFactor = 0.85 + (this.tireWearPct / 100) * 0.15;
     const modeAssist = controls.physicsMode === 'arcade' ? 1.18 : 1.0;
@@ -579,9 +579,9 @@ export class RapierVehicle {
       const yawError = idealYawRate - av.y;
       const yawGain = controls.physicsMode === 'arcade' ? 9000 : 7200;
       const instabilityWobble = isOnFire
-        ? Math.sin(performance.now() * 0.011) * 4200 + 2100
+        ? Math.sin(performance.now() * 0.014) * 7600 + 4200
         : isSmoking
-        ? Math.sin(performance.now() * 0.007) * 1650 + 650
+        ? Math.sin(performance.now() * 0.009) * 3200 + 1400
         : 0;
       const yawTorque = THREE.MathUtils.clamp(yawError * yawGain + instabilityWobble, -26000, 26000);
       this.body.addTorque({ x: 0, y: yawTorque, z: 0 }, true);

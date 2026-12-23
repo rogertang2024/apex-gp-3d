@@ -519,10 +519,10 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
     expect(vehicle.getIntegrityPct()).toBe(integrityAfterCrash);
 
-    // Checkpoint partial repair restores up to +25% integrity
-    vehicle.partialRepair(0.25);
+    // Checkpoint partial repair restores up to +15% integrity
+    vehicle.partialRepair(0.15);
     expect(vehicle.getIntegrityPct()).toBeGreaterThan(integrityAfterCrash);
-    expect(vehicle.getIntegrityPct()).toBeLessThanOrEqual(Math.min(100, integrityAfterCrash + 26));
+    expect(vehicle.getIntegrityPct()).toBeLessThanOrEqual(Math.min(100, integrityAfterCrash + 16));
 
     // Driving into a trackside Repair Stop fully restores car integrity back to 100%
     vehicle.pitRepair();

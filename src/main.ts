@@ -2491,12 +2491,12 @@ function animate(now: number): void {
         const deltaIdx = (nearestIdx - prevIdx + TRACK_SAMPLES) % TRACK_SAMPLES;
         if (deltaIdx < TRACK_SAMPLES / 2) playerTotalProgress += deltaIdx;
 
-        // Auto-repair checkpoints at 25%, 50%, and 75% of the lap (restores +25% integrity)
+        // Auto-repair checkpoints at 25%, 50%, and 75% of the lap (restores +15% integrity)
         for (const cp of circuit.checkpoints) {
           if (!triggeredCheckpoints.has(cp.pct) && prevProg < cp.pct && currProg >= cp.pct && currProg - prevProg < 0.2) {
             triggeredCheckpoints.add(cp.pct);
             const beforePct = playerVehicle.getIntegrityPct();
-            playerVehicle.partialRepair(0.25);
+            playerVehicle.partialRepair(0.15);
             const afterPct = playerVehicle.getIntegrityPct();
             playerVisuals.setDamageState(
               playerVehicle.frontWingDamage,
