@@ -54,6 +54,13 @@ export interface RepairStopZone {
   crew: RepairStopCrewMember[];
 }
 
+export interface CheckpointZone {
+  id: string;
+  pct: number; // 0.25, 0.50, 0.75
+  sampleIdx: number;
+  pos: THREE.Vector3;
+}
+
 export interface CircuitBuildResult {
   definition: CircuitDefinition;
   points: TrackSample[];
@@ -63,6 +70,7 @@ export interface CircuitBuildResult {
   wetOverlayMat: THREE.MeshStandardMaterial;
   racingLineMesh: THREE.Mesh;
   repairStops: RepairStopZone[];
+  checkpoints: CheckpointZone[];
   isInsideRepairOpening: (sampleIdx: number, side: number) => boolean;
   querySurface: (x: number, z: number, hintIdx?: number) => {
     index: number;
@@ -784,6 +792,64 @@ export function buildCircuit(
   const sf = points[startIdx];
   const sfAngle = Math.atan2(sf.tangent.x, sf.tangent.z);
 
+  // Build glowing Auto-Repair Checkpoints at 25%, 50%, and 75% around the circuit
+  const checkpoints: CheckpointZone[] = [];
+  const cpPillarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.35 });
+  const cpStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+  for (const pct of [0.25, 0.5, 0.75]) {
+    const cpIdx = (startIdx + Math.floor(TRACK_SAMPLES * pct)) % TRACK_SAMPLES;
+    const cp = points[cpIdx];
+    const cpAngle = Math.atan2(cp.tangent.x, cp.tangent.z);
+    const pctLabel = Math.round(pct * 100);
+
+    // Painted cyan checkpoint line across the asphalt
+    const cpLine = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 1.45), cpStripMat);
+    cpLine.rotation.x = -Math.PI / 2;
+    cpLine.rotation.z = cpAngle;
+    cpLine.position.set(cp.pos.x, cp.pos.y + 0.048, cp.pos.z);
+    scene.add(cpLine);
+
+    // Lightweight overhead Checkpoint arch
+    const cpArch = new THREE.Group();
+    cpArch.position.set(cp.pos.x, cp.pos.y, cp.pos.z);
+    cpArch.rotation.y = cpAngle;
+
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6.4, 0.5), cpPillarMat);
+    pL.position.set(-TRACK_HALF_WIDTH - 1.4, 3.2, 0);
+    const pR = pL.clone();
+    pR.position.x = TRACK_HALF_WIDTH + 1.4;
+
+    const cpBannerW = TRACK_HALF_WIDTH * 1.45;
+    const cpBannerH = 1.15;
+    const cpBoardMat = new THREE.MeshBasicMaterial({
+      map: createAdBoardTexture(
+        `CHECKPOINT ${pctLabel}%  •  AUTO REPAIR`,
+        '#0c4a6e',
+        '#38bdf8',
+        cpBannerW / cpBannerH
+      ),
+      side: THREE.DoubleSide,
+    });
+    const cpBeam = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 3.2, 1.35, 0.65), cpPillarMat);
+    cpBeam.position.set(0, 6.1, 0);
+    const cpFaceBack = new THREE.Mesh(new THREE.PlaneGeometry(cpBannerW, cpBannerH), cpBoardMat);
+    cpFaceBack.position.set(0, 6.1, -0.35);
+    cpFaceBack.rotation.y = Math.PI;
+    const cpFaceFront = cpFaceBack.clone();
+    cpFaceFront.position.z = 0.35;
+    cpFaceFront.rotation.y = 0;
+
+    cpArch.add(pL, pR, cpBeam, cpFaceBack, cpFaceFront);
+    scene.add(cpArch);
+
+    checkpoints.push({
+      id: `checkpoint-${pctLabel}`,
+      pct,
+      sampleIdx: cpIdx,
+      pos: cp.pos.clone(),
+    });
+  }
+
   const checkerMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 3.2),
     new THREE.MeshBasicMaterial({ map: createCheckerTexture() })
@@ -1100,6 +1166,7 @@ export function buildCircuit(
     wetOverlayMat,
     racingLineMesh,
     repairStops,
+    checkpoints,
     isInsideRepairOpening,
     querySurface,
     setWetness,

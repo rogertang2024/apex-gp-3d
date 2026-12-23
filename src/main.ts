@@ -271,6 +271,7 @@ let activeRepairStop: RepairStopZone | null = null;
 let repairTimerSec = 0;
 let repairCooldownSec = 0;
 let repairToastAccum = 0;
+let triggeredCheckpoints = new Set<number>();
 let broadcastToastTimer: number | null = null;
 
 function showBroadcastToast(
@@ -718,6 +719,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   repairTimerSec = 0;
   repairCooldownSec = 0;
   repairToastAccum = 0;
+  triggeredCheckpoints.clear();
   $('wrong-direction-sign').classList.add('hidden');
   $('stuck-banner').classList.add('hidden');
   currentLapGhostBuffer = [];
@@ -1542,7 +1544,22 @@ function drawMinimap(): void {
   minimapCtx.stroke();
   minimapCtx.restore();
 
-  // 4b. Trackside Repair Stop Bays ('R' emerald marker badge)
+  // 4b. Auto-Repair Checkpoints (25%, 50%, 75%) as crisp cyan diamonds
+  for (const cp of circuit.checkpoints) {
+    const cx = cp.pos.x * scale + ox;
+    const cz = cp.pos.z * scale + oz;
+    minimapCtx.save();
+    minimapCtx.translate(cx, cz);
+    minimapCtx.rotate(Math.PI / 4);
+    minimapCtx.fillStyle = '#38bdf8';
+    minimapCtx.strokeStyle = '#05080f';
+    minimapCtx.lineWidth = 1.4;
+    minimapCtx.fillRect(-3.6, -3.6, 7.2, 7.2);
+    minimapCtx.strokeRect(-3.6, -3.6, 7.2, 7.2);
+    minimapCtx.restore();
+  }
+
+  // 4c. Trackside Repair Stop Bays ('P' emerald marker badge)
   for (const stop of circuit.repairStops) {
     const sx = stop.center.x * scale + ox;
     const sz = stop.center.z * scale + oz;
@@ -2474,6 +2491,23 @@ function animate(now: number): void {
         const deltaIdx = (nearestIdx - prevIdx + TRACK_SAMPLES) % TRACK_SAMPLES;
         if (deltaIdx < TRACK_SAMPLES / 2) playerTotalProgress += deltaIdx;
 
+        // Auto-repair checkpoints at 25%, 50%, and 75% of the lap
+        for (const cp of circuit.checkpoints) {
+          if (!triggeredCheckpoints.has(cp.pct) && prevProg < cp.pct && currProg >= cp.pct && currProg - prevProg < 0.2) {
+            triggeredCheckpoints.add(cp.pct);
+            playerVehicle.pitRepair();
+            playerVisuals.setDamageState(0, 0, 0);
+            localOnFireAnnounced = false;
+            soundEngine.playBeep(660, 0.14, 0.11);
+            showBroadcastToast(
+              `CHECKPOINT ${Math.round(cp.pct * 100)}%`,
+              'CAR AUTOMATICALLY REPAIRED · 100%',
+              'green',
+              2600
+            );
+          }
+        }
+
         if (maxSector === 0 && currProg >= 0.33 && currProg < 0.66) maxSector = 1;
         else if (maxSector === 1 && currProg >= 0.66 && currProg < 0.95) maxSector = 2;
         else if (maxSector === 2 && currProg >= 0.90) maxSector = 3;
@@ -2494,6 +2528,7 @@ function animate(now: number): void {
           lapTime = 0;
           lapValid = true;
           maxSector = 0;
+          triggeredCheckpoints.clear();
 
           if (selectedMode !== 'practice' && selectedMode !== 'timetrial' && lap === raceLaps && raceLaps > 1) {
             showBroadcastToast('WHITE FLAG', 'FINAL LAP — PUSH NOW!', 'amber', 3200);
