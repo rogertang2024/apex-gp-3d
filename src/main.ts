@@ -61,10 +61,6 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const canvas = $<HTMLCanvasElement>('game-canvas');
 const minimapCanvas = $<HTMLCanvasElement>('minimap-canvas');
 const minimapCtx = minimapCanvas.getContext('2d')!;
-const inputGraphCanvas = $<HTMLCanvasElement>('input-graph-canvas');
-const inputGraphCtx = inputGraphCanvas.getContext('2d')!;
-const thrTraceHistory = new Array<number>(64).fill(0);
-const brkTraceHistory = new Array<number>(64).fill(0);
 let ersChargePct = 100;
 
 const loadingScreen = $('loading-screen');
@@ -731,8 +727,6 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   brakeHeat = 0;
   lastGearNum = 1;
   ersChargePct = 100;
-  thrTraceHistory.fill(0);
-  brkTraceHistory.fill(0);
   slipstreamActive = false;
   wrongDirection = false;
   wrongDirectionTimer = 0;
@@ -743,6 +737,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   replayRecorder.clear();
 
   $('hud-mode-badge').textContent = isOnline ? `ONLINE · ${netSession.roomCode}` : selectedMode.toUpperCase();
+  $('hud-map-title').textContent = circ.definition.name.toUpperCase();
   $('minimap-panel').classList.toggle('hidden', !controlSettings.showMinimap);
   cameraController.snapTo(startPos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), startHeading));
   $('cam-mode-label').textContent = cameraController.mode.toUpperCase();
@@ -1470,48 +1465,160 @@ function drawMinimap(): void {
   minimapCtx.clearRect(0, 0, w, h);
 
   const { minX, maxX, minZ, maxZ } = circuit.bounds;
-  const pad = 14;
+  const pad = 18;
   const scale = Math.min((w - pad * 2) / (maxX - minX), (h - pad * 2) / (maxZ - minZ));
   const ox = (w - (maxX - minX) * scale) / 2 - minX * scale;
   const oz = (h - (maxZ - minZ) * scale) / 2 - minZ * scale;
 
+  const pts = circuit.points;
+  const n = pts.length;
+  const sIdx = circuit.startIdx;
+
+  // Subtle radar-grid crosshair lines for broadcast telemetry polish
+  minimapCtx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+  minimapCtx.lineWidth = 1;
+  for (let gx = 40; gx < w; gx += 48) {
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(gx, 0);
+    minimapCtx.lineTo(gx, h);
+    minimapCtx.stroke();
+  }
+  for (let gy = 34; gy < h; gy += 44) {
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(0, gy);
+    minimapCtx.lineTo(w, gy);
+    minimapCtx.stroke();
+  }
+
+  // 1. Soft outer rim & dark asphalt casing
+  minimapCtx.lineJoin = 'round';
+  minimapCtx.lineCap = 'round';
   minimapCtx.beginPath();
-  circuit.points.forEach((p, idx) => {
-    const mx = p.pos.x * scale + ox;
-    const mz = p.pos.z * scale + oz;
-    if (idx === 0) minimapCtx.moveTo(mx, mz);
+  for (let i = 0; i < n; i++) {
+    const p = pts[i].pos;
+    const mx = p.x * scale + ox;
+    const mz = p.z * scale + oz;
+    if (i === 0) minimapCtx.moveTo(mx, mz);
     else minimapCtx.lineTo(mx, mz);
-  });
+  }
   minimapCtx.closePath();
-  minimapCtx.strokeStyle = 'rgba(255,255,255,0.45)';
-  minimapCtx.lineWidth = 4;
+  minimapCtx.strokeStyle = 'rgba(226, 232, 240, 0.20)';
+  minimapCtx.lineWidth = 10.5;
   minimapCtx.stroke();
 
-  const sf = circuit.points[circuit.startIdx];
-  minimapCtx.fillStyle = '#ffffff';
-  minimapCtx.fillRect(sf.pos.x * scale + ox - 2, sf.pos.z * scale + oz - 2, 4, 4);
+  minimapCtx.strokeStyle = '#070a11';
+  minimapCtx.lineWidth = 8.2;
+  minimapCtx.stroke();
 
+  // 2. Color-coded FIA Track Sectors (S1 Coral-Red, S2 Cyan, S3 Gold)
+  const drawTrackArc = (fracStart: number, fracEnd: number, color: string, width: number, normalOffset = 0) => {
+    const i0 = Math.floor(fracStart * n);
+    const i1 = Math.ceil(fracEnd * n);
+    minimapCtx.beginPath();
+    for (let step = i0; step <= i1; step++) {
+      const sample = pts[(sIdx + step) % n];
+      const mx = (sample.pos.x + sample.normal.x * normalOffset) * scale + ox;
+      const mz = (sample.pos.z + sample.normal.z * normalOffset) * scale + oz;
+      if (step === i0) minimapCtx.moveTo(mx, mz);
+      else minimapCtx.lineTo(mx, mz);
+    }
+    minimapCtx.strokeStyle = color;
+    minimapCtx.lineWidth = width;
+    minimapCtx.stroke();
+  };
+
+  drawTrackArc(0.0, 0.334, '#fb7185', 4.0);
+  drawTrackArc(0.333, 0.667, '#38bdf8', 4.0);
+  drawTrackArc(0.666, 1.0, '#facc15', 4.0);
+
+  // 3. Bright Emerald DRS Zone outer rails
+  drawTrackArc(0.02, 0.14, 'rgba(34, 197, 94, 0.92)', 1.8, 16);
+  drawTrackArc(0.50, 0.64, 'rgba(34, 197, 94, 0.92)', 1.8, 16);
+
+  // 4. Crisp perpendicular Start / Finish chequered gate
+  const sf = pts[sIdx];
+  const sfx = sf.pos.x * scale + ox;
+  const sfz = sf.pos.z * scale + oz;
+  const nx = sf.normal.x;
+  const nz = sf.normal.z;
+  minimapCtx.save();
+  minimapCtx.strokeStyle = '#ffffff';
+  minimapCtx.lineWidth = 2.6;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(sfx - nx * 7, sfz - nz * 7);
+  minimapCtx.lineTo(sfx + nx * 7, sfz + nz * 7);
+  minimapCtx.stroke();
+  minimapCtx.strokeStyle = '#e10600';
+  minimapCtx.lineWidth = 2.6;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(sfx - nx * 2.5, sfz - nz * 2.5);
+  minimapCtx.lineTo(sfx + nx * 2.5, sfz + nz * 2.5);
+  minimapCtx.stroke();
+  minimapCtx.restore();
+
+  // 5. AI Opponent Dots (dark-ringed cyan)
   for (const ai of aiRacers) {
+    const ax = ai.position.x * scale + ox;
+    const az = ai.position.z * scale + oz;
     minimapCtx.fillStyle = '#38bdf8';
+    minimapCtx.strokeStyle = '#05080f';
+    minimapCtx.lineWidth = 1.6;
     minimapCtx.beginPath();
-    minimapCtx.arc(ai.position.x * scale + ox, ai.position.z * scale + oz, 3, 0, Math.PI * 2);
+    minimapCtx.arc(ax, az, 3.4, 0, Math.PI * 2);
     minimapCtx.fill();
+    minimapCtx.stroke();
   }
 
-  // Online friends highlighted in volt-lime on minimap
+  // 6. Online Friends (volt-lime dot + 3-letter driver tag)
   for (const rc of remoteCars.values()) {
+    const rx = rc.position.x * scale + ox;
+    const rz = rc.position.z * scale + oz;
     minimapCtx.fillStyle = '#d9ff2b';
+    minimapCtx.strokeStyle = '#05080f';
+    minimapCtx.lineWidth = 1.8;
     minimapCtx.beginPath();
-    minimapCtx.arc(rc.position.x * scale + ox, rc.position.z * scale + oz, 4.2, 0, Math.PI * 2);
+    minimapCtx.arc(rx, rz, 4.4, 0, Math.PI * 2);
     minimapCtx.fill();
+    minimapCtx.stroke();
+
+    minimapCtx.font = '800 9px "JetBrains Mono", Consolas, monospace';
+    minimapCtx.fillStyle = '#d9ff2b';
+    minimapCtx.textAlign = 'center';
+    minimapCtx.fillText(driverCode(rc.name), rx, rz - 7);
   }
 
+  // 7. Local Player Directional Heading Chevron + Radar Halo
   if (playerVehicle) {
     const pos = playerVehicle.body.translation();
-    minimapCtx.fillStyle = '#e10600';
+    const rot = playerVehicle.body.rotation();
+    const px = pos.x * scale + ox;
+    const pz = pos.z * scale + oz;
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(
+      new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w)
+    );
+    const angle = Math.atan2(fwd.z, fwd.x);
+
+    minimapCtx.fillStyle = 'rgba(225, 6, 0, 0.28)';
     minimapCtx.beginPath();
-    minimapCtx.arc(pos.x * scale + ox, pos.z * scale + oz, 4.5, 0, Math.PI * 2);
+    minimapCtx.arc(px, pz, 9.5, 0, Math.PI * 2);
     minimapCtx.fill();
+
+    minimapCtx.save();
+    minimapCtx.translate(px, pz);
+    minimapCtx.rotate(angle);
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(6.8, 0);
+    minimapCtx.lineTo(-4.8, 4.6);
+    minimapCtx.lineTo(-2.4, 0);
+    minimapCtx.lineTo(-4.8, -4.6);
+    minimapCtx.closePath();
+    minimapCtx.fillStyle = '#e10600';
+    minimapCtx.strokeStyle = '#ffffff';
+    minimapCtx.lineWidth = 1.6;
+    minimapCtx.fill();
+    minimapCtx.stroke();
+    minimapCtx.restore();
   }
 }
 
@@ -1632,71 +1739,6 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
   $('hud-speed').textContent = String(tel.speedKmh);
   $('hud-gear').textContent = tel.gearLabel;
 
-  // Tire compound & 4-wheel temp/wear grid
-  const rainingHud = weatherSystem.isRaining();
-  const compBadge = $('hud-compound-badge');
-  compBadge.textContent = rainingHud ? 'W' : 'S';
-  compBadge.className = `compound-badge${rainingHud ? ' wet' : ''}`;
-  $('hud-compound-name').textContent = rainingHud ? 'WET' : 'SOFT';
-  $('hud-tire-wear').textContent = `${tel.tireWearPct}%`;
-
-  const tFl = tel.tireTempC;
-  const tFr = Math.max(40, tel.tireTempC + (tel.steerAngle < -0.05 ? 2 : tel.steerAngle > 0.05 ? -1 : 0));
-  const tRl = Math.max(40, tel.tireTempC - 1);
-  const tRr = Math.max(40, tel.tireTempC - 1);
-  $('hud-tire-temp').textContent = `${tFl}°`;
-  $('hud-tire-temp-fr').textContent = `${tFr}°`;
-  $('hud-tire-temp-rl').textContent = `${tRl}°`;
-  $('hud-tire-temp-rr').textContent = `${tRr}°`;
-  const tireCls = (temp: number) => `tire-icon${temp > 102 ? ' hot' : temp > 88 ? ' warm' : ''}`;
-  $('hud-tire-fl').className = tireCls(tFl);
-  $('hud-tire-fr').className = tireCls(tFr);
-  $('hud-tire-rl').className = tireCls(tRl);
-  $('hud-tire-rr').className = tireCls(tRr);
-
-  // Fuel readout (KG + estimated laps)
-  const fuelKg = (tel.fuelPct * 0.4).toFixed(1);
-  $('hud-fuel').innerHTML = `${fuelKg} <small>KG</small>`;
-  $('hud-fuel-laps').textContent = selectedMode === 'practice' ? `${tel.fuelPct}%` : `${Math.max(0, Math.round((tel.fuelPct / 100) * raceLaps * 1.4))} LAPS`;
-
-  // Vertical pedal fills + live scrolling input trace graph
-  $('hud-throttle').style.height = `${Math.round(tel.throttle * 100)}%`;
-  $('hud-brake').style.height = `${Math.round(tel.brake * 100)}%`;
-  $('hud-steer-deg').textContent = `${THREE.MathUtils.radToDeg(tel.steerAngle).toFixed(1)}°`;
-  $('hud-graph-abs').className = controlSettings.abs ? 'active' : '';
-  $('hud-graph-tc').className = controlSettings.tractionControl ? 'active' : '';
-
-  thrTraceHistory.push(tel.throttle);
-  thrTraceHistory.shift();
-  brkTraceHistory.push(tel.brake);
-  brkTraceHistory.shift();
-
-  const gw = inputGraphCanvas.width;
-  const gh = inputGraphCanvas.height;
-  inputGraphCtx.clearRect(0, 0, gw, gh);
-  inputGraphCtx.strokeStyle = 'rgba(255,255,255,0.08)';
-  inputGraphCtx.lineWidth = 1;
-  for (let y = 15; y < gh; y += 15) {
-    inputGraphCtx.beginPath();
-    inputGraphCtx.moveTo(0, y);
-    inputGraphCtx.lineTo(gw, y);
-    inputGraphCtx.stroke();
-  }
-  const drawTrace = (arr: number[], color: string) => {
-    inputGraphCtx.beginPath();
-    inputGraphCtx.strokeStyle = color;
-    inputGraphCtx.lineWidth = 1.6;
-    for (let i = 0; i < arr.length; i++) {
-      const x = (i / (arr.length - 1)) * gw;
-      const y = gh - 4 - arr[i] * (gh - 8);
-      if (i === 0) inputGraphCtx.moveTo(x, y);
-      else inputGraphCtx.lineTo(x, y);
-    }
-    inputGraphCtx.stroke();
-  };
-  drawTrace(thrTraceHistory, '#4ade80');
-  drawTrace(brkTraceHistory, '#ef4444');
-
   // Best-lap sector/progress delta + sliding delta bar
   const deltaEl = $('hud-delta');
   const deltaFillEl = $('hud-delta-fill');
@@ -1732,10 +1774,6 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
   ersBar.style.width = `${tel.ersPct}%`;
   ersBar.classList.toggle('deploying', tel.ersActive);
   $('hud-drs').textContent = tel.ersActive ? 'ERS BOOST' : tel.drsActive ? 'ACTIVE' : drsZone ? 'READY' : 'CLOSED';
-  $('hud-tc-val').textContent = controlSettings.tractionControl ? '3' : '0';
-  $('hud-abs-val').textContent = controlSettings.abs ? '3' : '0';
-  $('hud-bias-val').textContent = (56.0 + tel.brake * 1.4).toFixed(1);
-  $('hud-map-val').textContent = controlSettings.physicsMode === 'arcade' ? '2' : '1';
 
   // MFD Relative status (closest rival gap)
   let closestDiffProg = Infinity;
@@ -1752,14 +1790,6 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
     aiRacers.length > 0 && approxSecGap < 2.2
       ? `RELATIVE ${closestAhead ? 'Ahead' : 'Behind'} ${approxSecGap.toFixed(1)}s`
       : 'RELATIVE Clear';
-
-  // Live G-Force reticle
-  const maxG = 4.2;
-  const gx = THREE.MathUtils.clamp(-tel.latG / maxG, -1, 1) * 8;
-  const gy = THREE.MathUtils.clamp(-tel.longG / maxG, -1, 1) * 8;
-  $('hud-g-dot').style.transform = `translate(calc(-50% + ${gx.toFixed(1)}px), calc(-50% + ${gy.toFixed(1)}px))`;
-  const totalG = Math.hypot(tel.latG, tel.longG);
-  $('hud-g-val').textContent = `${totalG.toFixed(1)}G`;
 
   const lit = Math.round(tel.rpmRatio * 15);
   for (let i = 0; i < 15; i++) {

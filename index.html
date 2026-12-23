@@ -392,11 +392,17 @@
         </div>
       </div>
 
-      <!-- Top-Right Clean Floating Minimap (No Heavy Box) -->
+      <!-- Top-Right F1 Broadcast Circuit Map -->
       <div class="minimap-panel" id="minimap-panel">
-        <canvas id="minimap-canvas" width="168" height="120"></canvas>
+        <div class="minimap-header">
+          <span class="mm-circuit" id="hud-map-title">CIRCUIT MAP</span>
+          <span class="mm-sectors" aria-hidden="true">
+            <i class="s1">S1</i><i class="s2">S2</i><i class="s3">S3</i>
+          </span>
+        </div>
+        <canvas id="minimap-canvas" width="236" height="168"></canvas>
         <div class="minimap-meta">
-          <span id="hud-mfd-text">CLEAR</span>
+          <span id="hud-mfd-text">RELATIVE Clear</span>
           <span><kbd>C</kbd> <strong id="cam-mode-label">CHASE</strong></span>
         </div>
       </div>
@@ -437,64 +443,10 @@
         <div class="tr-msg" id="team-radio-msg">"Push now, gap ahead is closing!"</div>
       </div>
 
-      <!-- Bottom-Left Compact Input Trace (Out of Sightline) -->
-      <div class="input-trace-dock" id="input-telemetry-box">
-        <div class="trace-header">
-          <span class="tag-thr">THR</span>
-          <span class="tag-brk">BRK</span>
-          <span class="tag-str">STR <strong class="mono" id="hud-steer-deg">0.0°</strong></span>
-          <div class="mini-g-wrap" title="Live G-Force">
-            <div class="gforce-ring">
-              <div class="gforce-cross-h"></div>
-              <div class="gforce-cross-v"></div>
-              <div class="gforce-dot" id="hud-g-dot"></div>
-            </div>
-            <span class="gforce-val mono" id="hud-g-val">0.0G</span>
-          </div>
-        </div>
-        <div class="trace-body">
-          <canvas id="input-graph-canvas" width="136" height="42"></canvas>
-          <div class="vpedal-col">
-            <div class="vpedal-bars">
-              <div class="vpedal-track"><div class="vpedal-fill brake" id="hud-brake"></div></div>
-              <div class="vpedal-track"><div class="vpedal-fill throttle" id="hud-throttle"></div></div>
-            </div>
-            <div class="vpedal-assists">
-              <span id="hud-graph-abs">ABS</span>
-              <span id="hud-graph-tc">TC</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Bottom-Center Sleek F1 Broadcast Telemetry Dock -->
+      <!-- Bottom-Center Clean F1 Broadcast Speedometer Dock -->
       <div class="telemetry-dock" id="telemetry-panel">
         <div class="rpm-leds" id="rpm-leds"></div>
         <div class="dock-shell">
-          <div class="dock-section tire-sec">
-            <div class="tire-meta">
-              <div class="compound-row">
-                <span class="compound-badge" id="hud-compound-badge">S</span>
-                <span class="compound-name" id="hud-compound-name">SOFT</span>
-              </div>
-              <div class="tire-life">LIFE <strong class="mono" id="hud-tire-wear">100%</strong></div>
-            </div>
-            <div class="tire-grid">
-              <div class="tire-cell"><span class="tire-icon" id="hud-tire-fl"></span><span class="tire-deg mono" id="hud-tire-temp">72°</span></div>
-              <div class="tire-cell"><span class="tire-icon" id="hud-tire-fr"></span><span class="tire-deg mono" id="hud-tire-temp-fr">72°</span></div>
-              <div class="tire-cell"><span class="tire-icon" id="hud-tire-rl"></span><span class="tire-deg mono" id="hud-tire-temp-rl">71°</span></div>
-              <div class="tire-cell"><span class="tire-icon" id="hud-tire-rr"></span><span class="tire-deg mono" id="hud-tire-temp-rr">71°</span></div>
-            </div>
-          </div>
-
-          <div class="dock-divider"></div>
-
-          <div class="dock-section fuel-sec">
-            <span class="dock-kicker">FUEL</span>
-            <strong class="fuel-kg mono" id="hud-fuel">40.0 <small>KG</small></strong>
-            <span class="dock-sub mono" id="hud-fuel-laps">-- LAPS</span>
-          </div>
-
           <div class="dock-section speed-sec">
             <span class="speed-value mono" id="hud-speed">0</span>
             <span class="speed-unit">KM/H</span>
@@ -519,15 +471,6 @@
             <span class="dock-kicker">DRS · <strong id="hud-drs">READY</strong></span>
             <span class="ers-val mono" id="hud-ers-val">100<small>%</small></span>
             <div class="ers-bar-track"><div class="ers-bar-fill" id="hud-ers-bar"></div></div>
-          </div>
-
-          <div class="dock-divider"></div>
-
-          <div class="dock-section elec-sec">
-            <div class="elec-col"><span class="dock-kicker">TC</span><strong class="mono" id="hud-tc-val">3</strong></div>
-            <div class="elec-col"><span class="dock-kicker">ABS</span><strong class="mono" id="hud-abs-val">3</strong></div>
-            <div class="elec-col"><span class="dock-kicker">BIAS</span><strong class="mono" id="hud-bias-val">56.0</strong></div>
-            <div class="elec-col"><span class="dock-kicker">MAP</span><strong class="mono" id="hud-map-val">1</strong></div>
           </div>
         </div>
       </div>
