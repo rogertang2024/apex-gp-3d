@@ -992,79 +992,23 @@ html, body, #app {
   to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
-/* Iconic F1 TV Team Radio Box */
-.team-radio-box {
-  position: absolute;
-  top: 236px;
-  right: 16px;
-  width: 244px;
-  padding: 10px 12px;
-  background: rgba(10, 12, 18, 0.90);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-left: 3px solid var(--f1-red);
-  border-radius: 4px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-  z-index: 16;
-  animation: radioSlide 0.22s ease-out;
-}
-@keyframes radioSlide {
-  from { opacity: 0; transform: translateX(18px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-.tr-head {
+/* Compact Car Damage Status Pill (Appears Only When Car Takes Damage) */
+.dmg-sec {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 68px;
 }
-.tr-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--f1-red);
-  box-shadow: 0 0 8px var(--f1-red);
-}
-.tr-label {
-  font-size: 10px;
+.dmg-val {
+  font-size: 16px;
   font-weight: 900;
-  font-style: italic;
-  letter-spacing: 0.1em;
-  color: #ffffff;
+  color: #fbbf24;
+  line-height: 1.1;
 }
-.tr-speaker {
-  margin-left: auto;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-.tr-wave {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 3px;
-  height: 16px;
-  margin-bottom: 6px;
-}
-.tr-wave span {
-  flex: 1;
-  height: 100%;
-  background: var(--f1-red);
-  border-radius: 1px;
-  animation: radioWave 0.65s ease-in-out infinite alternate;
-}
-.tr-wave span:nth-child(2n) { animation-delay: 0.15s; background: #ff5a36; }
-.tr-wave span:nth-child(3n) { animation-delay: 0.30s; }
-@keyframes radioWave {
-  from { transform: scaleY(0.22); }
-  to { transform: scaleY(1); }
-}
-.tr-msg {
-  font-size: 12px;
-  font-weight: 600;
-  color: #e2e8f0;
-  line-height: 1.35;
+.dmg-sec.critical .dmg-val,
+.dmg-sec.critical .dock-kicker {
+  color: #f87171;
 }
 
 .ers-bar-fill.deploying {

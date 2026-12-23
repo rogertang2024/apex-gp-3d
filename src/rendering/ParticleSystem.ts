@@ -46,6 +46,12 @@ export class ParticleSystem {
   private maxSparks = 110;
   private sparkInst: THREE.InstancedMesh;
   private nextSparkIdx = 0;
+
+  private debris: PebbleParticle[] = [];
+  private maxDebris = 90;
+  private debrisInst: THREE.InstancedMesh;
+  private nextDebrisIdx = 0;
+
   private dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Scene) {
@@ -118,14 +124,52 @@ export class ParticleSystem {
     }
     this.sparkInst.instanceMatrix.needsUpdate = true;
     scene.add(this.sparkInst);
+
+    // 4. Flying carbon-fiber aero shards on barricade & car-to-car impacts
+    const debrisGeo = new THREE.BoxGeometry(0.15, 0.016, 0.21);
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0x1e232d,
+      roughness: 0.38,
+      metalness: 0.25,
+    });
+    this.debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, this.maxDebris);
+    this.debrisInst.name = 'carbon-debris';
+    this.debrisInst.frustumCulled = false;
+    for (let i = 0; i < this.maxDebris; i++) {
+      this.debris.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, scale: 0, life: 0 });
+      this.dummy.position.set(0, -999, 0);
+      this.dummy.scale.setScalar(0.001);
+      this.dummy.updateMatrix();
+      this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.debrisInst.instanceMatrix.needsUpdate = true;
+    scene.add(this.debrisInst);
   }
 
   public emit(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
-    kind: 'smoke' | 'gravel' | 'spray' | 'spark',
+    kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke',
     count = 2
   ): void {
+    if (kind === 'debris') {
+      for (let i = 0; i < count; i++) {
+        const idx = this.nextDebrisIdx;
+        this.nextDebrisIdx = (this.nextDebrisIdx + 1) % this.maxDebris;
+        const db = this.debris[idx];
+        db.x = pos.x + (Math.random() - 0.5) * 0.75;
+        db.y = Math.max(0.12, pos.y + 0.1 + Math.random() * 0.3);
+        db.z = pos.z + (Math.random() - 0.5) * 0.75;
+        db.vx = vel.x * 0.32 + (Math.random() - 0.5) * 7.5;
+        db.vy = 2.2 + Math.random() * 4.5;
+        db.vz = vel.z * 0.32 + (Math.random() - 0.5) * 7.5;
+        db.rx = Math.random() * Math.PI * 2;
+        db.ry = Math.random() * Math.PI * 2;
+        db.scale = 0.65 + Math.random() * 0.95;
+        db.life = 1.15 + Math.random() * 0.65;
+      }
+      return;
+    }
     if (kind === 'spark') {
       for (let i = 0; i < count; i++) {
         const idx = this.nextSparkIdx;
@@ -149,6 +193,8 @@ export class ParticleSystem {
         ? new THREE.Color(0xb89f78)
         : kind === 'spray'
         ? new THREE.Color(0xcbdcf0)
+        : kind === 'damage_smoke'
+        ? new THREE.Color(0x282d36)
         : new THREE.Color(0xdbe2ea);
 
     for (let i = 0; i < count; i++) {
@@ -156,15 +202,15 @@ export class ParticleSystem {
       this.nextPuffIdx = (this.nextPuffIdx + 1) % this.maxPuffs;
       const p = this.puffs[idx];
 
-      // Emit near left/right rear tire tracks
-      const side = (i % 2 === 0 ? -1 : 1) * 0.72;
-      p.x = pos.x + side + (Math.random() - 0.5) * 0.45;
-      p.y = pos.y + 0.12 + Math.random() * 0.16;
-      p.z = pos.z + (Math.random() - 0.5) * 0.55;
+      // Emit near engine cover for damage_smoke, or left/right rear tire tracks otherwise
+      const side = kind === 'damage_smoke' ? 0 : (i % 2 === 0 ? -1 : 1) * 0.72;
+      p.x = pos.x + side + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.28 : 0.45);
+      p.y = pos.y + (kind === 'damage_smoke' ? 0.48 : 0.12) + Math.random() * 0.16;
+      p.z = pos.z + (Math.random() - 0.5) * (kind === 'damage_smoke' ? 0.35 : 0.55);
       p.vx = vel.x * 0.18 + (Math.random() - 0.5) * 2.2;
-      p.vy = 0.85 + Math.random() * 1.45;
+      p.vy = (kind === 'damage_smoke' ? 1.35 : 0.85) + Math.random() * 1.45;
       p.vz = vel.z * 0.18 + (Math.random() - 0.5) * 2.2;
-      p.maxLife = kind === 'smoke' ? 0.75 : 0.62;
+      p.maxLife = kind === 'damage_smoke' ? 1.05 : kind === 'smoke' ? 0.75 : 0.62;
       p.life = p.maxLife;
       const shade = 0.86 + Math.random() * 0.2;
       p.r = baseColor.r * shade;
@@ -277,6 +323,41 @@ export class ParticleSystem {
     if (sparksDirty) {
       this.sparkInst.instanceMatrix.needsUpdate = true;
     }
+
+    let debrisDirty = false;
+    for (let i = 0; i < this.maxDebris; i++) {
+      const db = this.debris[i];
+      if (db.life > 0) {
+        debrisDirty = true;
+        db.life -= dt;
+        db.x += db.vx * dt;
+        db.y += db.vy * dt;
+        db.z += db.vz * dt;
+        db.vy -= 13.5 * dt;
+        db.rx += 11.0 * dt;
+        db.ry += 9.5 * dt;
+        if (db.y < 0.03 && db.vy < 0) {
+          db.y = 0.03;
+          db.vy *= -0.38;
+          db.vx *= 0.72;
+          db.vz *= 0.72;
+        }
+        if (db.life <= 0) {
+          db.life = 0;
+          this.dummy.position.set(0, -999, 0);
+          this.dummy.scale.setScalar(0.001);
+        } else {
+          this.dummy.position.set(db.x, db.y, db.z);
+          this.dummy.rotation.set(db.rx, db.ry, db.rx * 0.6);
+          this.dummy.scale.setScalar(db.scale);
+        }
+        this.dummy.updateMatrix();
+        this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+      }
+    }
+    if (debrisDirty) {
+      this.debrisInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   public clear(): void {
@@ -303,5 +384,14 @@ export class ParticleSystem {
       this.sparkInst.setMatrixAt(i, this.dummy.matrix);
     }
     this.sparkInst.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.maxDebris; i++) {
+      this.debris[i].life = 0;
+      this.dummy.position.set(0, -999, 0);
+      this.dummy.scale.setScalar(0.001);
+      this.dummy.updateMatrix();
+      this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.debrisInst.instanceMatrix.needsUpdate = true;
   }
 }

@@ -265,10 +265,8 @@ let wrongDirection = false;
 let wrongDirectionTimer = 0;
 let stuckTimer = 0;
 let lastRaceRank = 99;
-let lastRadioTimeMs = 0;
-let lastSpotterTimeMs = 0;
+let lastCollisionDamageMs = 0;
 let broadcastToastTimer: number | null = null;
-let teamRadioTimer: number | null = null;
 
 function showBroadcastToast(
   kicker: string,
@@ -284,36 +282,6 @@ function showBroadcastToast(
   broadcastToastTimer = window.setTimeout(() => {
     el.classList.add('hidden');
   }, durationMs);
-}
-
-function triggerTeamRadio(message: string, priority = false): void {
-  const nowMs = performance.now();
-  if (!priority && nowMs - lastRadioTimeMs < 5500) return;
-  lastRadioTimeMs = nowMs;
-
-  const box = $('team-radio-box');
-  $('team-radio-msg').textContent = `"${message}"`;
-  box.classList.remove('hidden');
-  soundEngine.playRadioBeep(true);
-
-  if (audioSettings.master > 0.05 && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(message);
-      u.rate = 1.15;
-      u.pitch = 0.92;
-      u.volume = Math.min(1, audioSettings.master * 0.85);
-      window.speechSynthesis.speak(u);
-    } catch {
-      // Ignore if browser blocks speech synthesis
-    }
-  }
-
-  if (teamRadioTimer) window.clearTimeout(teamRadioTimer);
-  teamRadioTimer = window.setTimeout(() => {
-    box.classList.add('hidden');
-    soundEngine.playRadioBeep(false);
-  }, 3800);
 }
 
 // Replay Playback State
@@ -346,6 +314,8 @@ const inputManager = new InputManager({
       const pt = circuit.points[nearestIdx];
       const heading = Math.atan2(pt.tangent.x, pt.tangent.z);
       playerVehicle.resetTo(pt.pos, heading);
+      playerVisuals?.setDamageState(0, 0, 0);
+      showBroadcastToast('PIT CREW REPAIR', 'CAR RESTORED TO 100%', 'green', 1800);
     }
   },
   onToggleMinimap: () => {
@@ -416,7 +386,15 @@ function clearRaceObjects(): void {
 function buildWorldForCircuit(circuitId: string): void {
   // Rebuild fresh Rapier world & Three.js circuit objects
   const toKeep = new Set<THREE.Object3D>([hemiLight, sunLight, sunLight.target, garageShowroom.group]);
-  const keepNames = new Set(['atmospheric-sky', 'daytime-sun', 'speed-wind-effect', 'tire-marks', 'gravel-pebbles', 'floor-sparks']);
+  const keepNames = new Set([
+    'atmospheric-sky',
+    'daytime-sun',
+    'speed-wind-effect',
+    'tire-marks',
+    'gravel-pebbles',
+    'floor-sparks',
+    'carbon-debris',
+  ]);
   for (let i = scene.children.length - 1; i >= 0; i--) {
     const child = scene.children[i];
     if (!toKeep.has(child) && !(child instanceof THREE.Points) && !keepNames.has(child.name)) {
@@ -777,7 +755,6 @@ function runLightsCountdown(deterministic = false): void {
       'red',
       2400
     );
-    triggerTeamRadio('Lights out! Hold Space or Shift for ERS overtake boost.', true);
     const hideId = window.setTimeout(() => lightsGantry.classList.add('hidden'), 550);
     lightTimers.push(hideId);
   }, 5 * 550 + holdDelay);
@@ -1775,6 +1752,18 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
   ersBar.classList.toggle('deploying', tel.ersActive);
   $('hud-drs').textContent = tel.ersActive ? 'ERS BOOST' : tel.drsActive ? 'ACTIVE' : drsZone ? 'READY' : 'CLOSED';
 
+  // Car Damage HUD indicator (only visible when damaged < 99%)
+  const showDmg = tel.integrityPct < 99;
+  $('hud-dmg-divider').classList.toggle('hidden', !showDmg);
+  const dmgSec = $('hud-dmg-sec');
+  dmgSec.classList.toggle('hidden', !showDmg);
+  if (showDmg) {
+    dmgSec.classList.toggle('critical', tel.integrityPct < 62);
+    $('hud-dmg-label').textContent =
+      tel.frontWingDamage >= 0.45 || tel.rearWingDamage >= 0.45 ? 'WING DMG' : 'DAMAGE';
+    $('hud-dmg-val').textContent = `${tel.integrityPct}%`;
+  }
+
   // MFD Relative status (closest rival gap)
   let closestDiffProg = Infinity;
   let closestAhead = true;
@@ -1957,6 +1946,37 @@ function animate(now: number): void {
           tickImpactSpeed = c.closingSpeedMs;
           tickImpactPos = c.contactPoint;
         }
+        if (applyToPlayer && c.closingSpeedMs > 2.4) {
+          // Apply localized impact damage & 3D wing deformation to player car
+          if (c.involvesPlayer && now - lastCollisionDamageMs > 180) {
+            lastCollisionDamageMs = now;
+            const pFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pState.quat);
+            const toHit = c.contactPoint.clone().sub(pState.pos).normalize();
+            const fDot = pFwd.x * toHit.x + pFwd.z * toHit.z;
+            const zone: 'front' | 'rear' | 'side' = fDot > 0.45 ? 'front' : fDot < -0.45 ? 'rear' : 'side';
+            const res = playerVehicle.applyImpactDamage(c.closingSpeedMs, zone);
+            playerVisuals?.setDamageState(
+              playerVehicle.frontWingDamage,
+              playerVehicle.rearWingDamage,
+              playerVehicle.chassisDamage
+            );
+            if (res.wingBroken) {
+              showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN · PRESS R TO REPAIR', 'amber', 2600);
+            }
+          }
+          // Apply 3D wing & bodywork damage to any hit AI car as well!
+          if (netSession.role !== 'client') {
+            for (const ai of aiRacers) {
+              if (c.carAId === ai.id || c.carBId === ai.id) {
+                const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
+                const toHitAi = c.contactPoint.clone().sub(ai.position).normalize();
+                const aiDot = aiFwd.x * toHitAi.x + aiFwd.z * toHitAi.z;
+                const aiZone: 'front' | 'rear' | 'side' = aiDot > 0.45 ? 'front' : aiDot < -0.45 ? 'rear' : 'side';
+                ai.applyImpactDamage(c.closingSpeedMs, aiZone);
+              }
+            }
+          }
+        }
       }
 
       if (applyToPlayer) {
@@ -2051,13 +2071,42 @@ function animate(now: number): void {
         const lv = playerVehicle.body.linvel();
         const outVel = lv.x * nx + lv.z * nz;
         if (outVel > 0) {
-          // Glancing barrier rebound + wall-scrape damping (allow reversing freely when S/Down is held)
-          const rx = (lv.x - 1.25 * outVel * nx) * 0.78;
-          const rz = (lv.z - 1.25 * outVel * nz) * 0.78;
+          const totalSpd = Math.hypot(lv.x, lv.z);
+          const wallImpactSpeed = outVel * 1.15 + totalSpd * 0.18;
           const rNow = playerVehicle.body.rotation();
-          const fwdRebound = new THREE.Vector3(0, 0, 1).applyQuaternion(
-            new THREE.Quaternion(rNow.x, rNow.y, rNow.z, rNow.w)
-          );
+          const qNow = new THREE.Quaternion(rNow.x, rNow.y, rNow.z, rNow.w);
+          const fwdRebound = new THREE.Vector3(0, 0, 1).applyQuaternion(qNow);
+
+          if (outVel > 1.1 && wallImpactSpeed > tickImpactSpeed) {
+            tickImpactSpeed = wallImpactSpeed;
+            tickImpactPos = new THREE.Vector3(
+              sCheck.point.pos.x + nx * (maxAllowedDist + 0.55),
+              bt.y + 0.15,
+              sCheck.point.pos.z + nz * (maxAllowedDist + 0.55)
+            );
+          }
+
+          if (wallImpactSpeed > 2.8 && now - lastCollisionDamageMs > 180) {
+            lastCollisionDamageMs = now;
+            const noseIntoBarrier = fwdRebound.x * nx + fwdRebound.z * nz;
+            const wallZone: 'front' | 'rear' | 'side' =
+              noseIntoBarrier > 0.42 ? 'front' : noseIntoBarrier < -0.42 ? 'rear' : 'side';
+            const res = playerVehicle.applyImpactDamage(wallImpactSpeed, wallZone);
+            playerVisuals.setDamageState(
+              playerVehicle.frontWingDamage,
+              playerVehicle.rearWingDamage,
+              playerVehicle.chassisDamage
+            );
+            if (res.wingBroken) {
+              showBroadcastToast('BARRIER IMPACT', 'WING ENDPLATE DAMAGED · PRESS R TO REPAIR', 'amber', 2600);
+            }
+          }
+
+          // Physical barrier rebound + wall-scrape friction + realistic oblique impact yaw kick
+          const bounceRestitution = outVel > 5.0 ? 1.38 : 1.25;
+          const scrapeDamp = outVel > 6.0 ? 0.68 : 0.78;
+          const rx = (lv.x - bounceRestitution * outVel * nx) * scrapeDamp;
+          const rz = (lv.z - bounceRestitution * outVel * nz) * scrapeDamp;
           const fwdDot = rx * fwdRebound.x + rz * fwdRebound.z;
           const clampRev = input.brake > 0.05 ? 0 : fwdDot < 0 ? -fwdDot : 0;
           playerVehicle.body.setLinvel(
@@ -2068,6 +2117,14 @@ function animate(now: number): void {
             },
             true
           );
+          if (outVel > 4.5) {
+            const avNow = playerVehicle.body.angvel();
+            const crossYaw = fwdRebound.x * nz - fwdRebound.z * nx;
+            playerVehicle.body.setAngvel(
+              { x: avNow.x, y: avNow.y - crossYaw * Math.min(2.6, outVel * 0.16), z: avNow.z },
+              true
+            );
+          }
         }
       }
 
@@ -2100,8 +2157,13 @@ function animate(now: number): void {
 
     if (tickImpactPos && tickImpactSpeed > 1.0) {
       soundEngine.playCollision(tickImpactSpeed);
-      cameraController.triggerShake(Math.min(0.4, tickImpactSpeed / 28));
-      particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2, 0), 'spark', 4);
+      cameraController.triggerShake(Math.min(0.48, tickImpactSpeed / 22));
+      const sparkCount = Math.min(14, 4 + Math.floor(tickImpactSpeed * 0.45));
+      particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.2, 0), 'spark', sparkCount);
+      if (tickImpactSpeed > 3.2) {
+        const shardCount = Math.min(10, 2 + Math.floor(tickImpactSpeed * 0.32));
+        particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.8, 0), 'debris', shardCount);
+      }
     }
 
     // Automatic unstuck detection: if trying to drive/turn while pinned at < 5 km/h for 1.8s, recover onto track
@@ -2113,6 +2175,7 @@ function animate(now: number): void {
           const forwardHeading = Math.atan2(surf.point.tangent.x, surf.point.tangent.z);
           const recoverPos = surf.point.pos.clone();
           playerVehicle.resetTo(recoverPos, forwardHeading);
+          playerVisuals.setDamageState(0, 0, 0);
           cameraController.snapTo(
             recoverPos,
             new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), forwardHeading)
@@ -2204,6 +2267,11 @@ function animate(now: number): void {
           particleSystem.emit(pVec, velVec, 'spark', 2);
         }
       }
+      // Heavy mechanical chassis damage emits dark smoke wisps from engine cover
+      if (telemetry.chassisDamage > 0.48 && Math.random() < 0.35) {
+        const engSmokePos = new THREE.Vector3(0, 0.35, -1.15).applyQuaternion(pQuat).add(pVec);
+        particleSystem.emit(engSmokePos, velVec, 'damage_smoke', 1);
+      }
 
       // Sync AI visuals + wet rooster-tail spray & rain light pulse
       const rainingNow = weatherSystem.isRaining();
@@ -2244,7 +2312,6 @@ function animate(now: number): void {
             bestLap = lapTime;
             StorageManager.setBestLap(circuit.definition.id, bestLap);
             showBroadcastToast('NEW PERSONAL BEST', `FASTEST LAP · ${formatTime(bestLap)}`, 'purple', 3000);
-            triggerTeamRadio('Purple lap! Brilliant pace, keep it clean.', true);
             if (currentLapGhostBuffer.length > 10) {
               bestLapGhostFrames = [...currentLapGhostBuffer];
             }
@@ -2257,7 +2324,6 @@ function animate(now: number): void {
 
           if (selectedMode !== 'practice' && selectedMode !== 'timetrial' && lap === raceLaps && raceLaps > 1) {
             showBroadcastToast('WHITE FLAG', 'FINAL LAP — PUSH NOW!', 'amber', 3200);
-            triggerTeamRadio('Final lap! Push hard and deploy all remaining ERS.', true);
           }
 
           if (selectedMode !== 'practice' && selectedMode !== 'timetrial' && lap > raceLaps) {
@@ -2269,7 +2335,6 @@ function animate(now: number): void {
             const standings = computeCombinedRaceStandings();
             const rank = standings.findIndex((s) => s.isPlayer) + 1;
             showBroadcastToast('CHEQUERED FLAG', `FINISHED P${rank}`, 'red', 3000);
-            triggerTeamRadio(rank <= 3 ? `P${rank}! Incredible drive, get in there!` : `Chequered flag, finished P${rank}. Good effort!`, true);
             finishSession(rank);
           }
         }
@@ -2356,21 +2421,14 @@ function animate(now: number): void {
         telemetry.steerAngle,
         surf.surface
       );
-      // Rival passing Doppler whoosh & Race Engineer spotter ("Car left / Car right")
+      // Rival passing Doppler whoosh
       if (canDrive && aiRacers.length > 0 && telemetry.speedMs > 18) {
-        const carRightNow = new THREE.Vector3(1, 0, 0).applyQuaternion(pQuat);
-        const nowMs = performance.now();
         for (const ai of aiRacers) {
           const dSq = ai.position.distanceToSquared(pVec);
           if (dSq < 34) {
             const relSpeed = Math.abs(telemetry.speedMs - ai.speedMs);
             if (relSpeed > 4.5) {
               soundEngine.playPassWhoosh(relSpeed + 12);
-            }
-            if (nowMs - lastSpotterTimeMs > 7500) {
-              lastSpotterTimeMs = nowMs;
-              const sideDot = ai.position.clone().sub(pVec).dot(carRightNow);
-              triggerTeamRadio(sideDot >= 0 ? 'Car on your left, hold your line.' : 'Car on your right, give space.');
             }
             break;
           }

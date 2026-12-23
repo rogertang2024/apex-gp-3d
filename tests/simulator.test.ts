@@ -491,3 +491,33 @@ describe('Online Multiplayer Protocol, Grid Slots & Standings', () => {
     expect(sanitizePlayerName('  <Alex>  ')).toBe('Alex');
   });
 });
+
+describe('Collision Damage & Repair Physics', () => {
+  it('accumulates localized wing and chassis damage on hard impacts and restores to 100% on reset', async () => {
+    await RAPIER.init();
+    const world = new RAPIER.World({ x: 0, y: -9.82, z: 0 });
+    world.createCollider(RAPIER.ColliderDesc.cuboid(200, 1, 200).setTranslation(0, -1, 0));
+
+    const vehicle = new RapierVehicle(world, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
+    expect(vehicle.getIntegrityPct()).toBe(100);
+
+    // Light wheel-rub below threshold deals zero damage
+    const rub = vehicle.applyImpactDamage(1.8, 'side');
+    expect(rub.addedDmg).toBe(0);
+    expect(vehicle.getIntegrityPct()).toBe(100);
+
+    // Heavy nose-first barrier/car collision damages front wing & triggers wing-snap threshold
+    const hit1 = vehicle.applyImpactDamage(18.5, 'front');
+    expect(hit1.addedDmg).toBeGreaterThan(0.3);
+    expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
+    expect(hit1.wingBroken).toBe(true);
+    expect(vehicle.getIntegrityPct()).toBeLessThan(80);
+
+    // Resetting car repairs all aero and chassis damage back to 100%
+    vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
+    expect(vehicle.frontWingDamage).toBe(0);
+    expect(vehicle.rearWingDamage).toBe(0);
+    expect(vehicle.chassisDamage).toBe(0);
+    expect(vehicle.getIntegrityPct()).toBe(100);
+  });
+});

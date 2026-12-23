@@ -424,23 +424,10 @@
       <div id="stuck-banner" class="hidden">CAR STUCK — RECOVERING TO TRACK...</div>
       <div id="slipstream-badge" class="hidden">SLIPSTREAM TOW</div>
 
-      <!-- F1 Broadcast Event Toast (Lights Out, Overtake, Fastest Lap, Final Lap) -->
+      <!-- F1 Broadcast Event Toast (Lights Out, Overtake, Fastest Lap, Final Lap, Wing Damage) -->
       <div id="broadcast-toast" class="broadcast-toast hidden">
         <span class="bt-accent" id="bt-kicker">RACE CONTROL</span>
         <strong class="bt-title" id="bt-title">LIGHTS OUT AND AWAY WE GO!</strong>
-      </div>
-
-      <!-- Iconic F1 TV Team Radio Widget (Race Engineer Callouts) -->
-      <div id="team-radio-box" class="team-radio-box hidden">
-        <div class="tr-head">
-          <span class="tr-dot"></span>
-          <span class="tr-label">TEAM RADIO</span>
-          <span class="tr-speaker">RACE ENGINEER</span>
-        </div>
-        <div class="tr-wave" aria-hidden="true">
-          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-        </div>
-        <div class="tr-msg" id="team-radio-msg">"Push now, gap ahead is closing!"</div>
       </div>
 
       <!-- Bottom-Center Clean F1 Broadcast Speedometer Dock -->
@@ -471,6 +458,13 @@
             <span class="dock-kicker">DRS · <strong id="hud-drs">READY</strong></span>
             <span class="ers-val mono" id="hud-ers-val">100<small>%</small></span>
             <div class="ers-bar-track"><div class="ers-bar-fill" id="hud-ers-bar"></div></div>
+          </div>
+
+          <div class="dock-divider hidden" id="hud-dmg-divider"></div>
+
+          <div class="dock-section dmg-sec hidden" id="hud-dmg-sec" title="Press R to repair &amp; reset to track">
+            <span class="dock-kicker" id="hud-dmg-label">DAMAGE</span>
+            <span class="dmg-val mono" id="hud-dmg-val">100%</span>
           </div>
         </div>
       </div>

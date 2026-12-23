@@ -31,6 +31,7 @@ export interface FormulaCarVisuals {
   applyCustomization: (custom: CarCustomization) => void;
   updateCockpitDash: (kmh: number, gear: string, rpmRatio: number, drsActive: boolean) => void;
   setDrsOpen: (open: boolean) => void;
+  setDamageState: (frontDmg: number, rearDmg: number, bodyDmg: number) => void;
 }
 
 type GlbKey = 'f226' | 'f222';
@@ -208,6 +209,7 @@ interface BodyShaderUniforms {
   uStyle: { value: number };
   uSideDecal: { value: THREE.Texture };
   uTopDecal: { value: THREE.Texture };
+  uDamageScuff: { value: number };
 }
 
 function attachBodyLiveryShader(
@@ -223,6 +225,7 @@ function attachBodyLiveryShader(
     shader.uniforms.uStyle = uniforms.uStyle;
     shader.uniforms.uSideDecal = uniforms.uSideDecal;
     shader.uniforms.uTopDecal = uniforms.uTopDecal;
+    shader.uniforms.uDamageScuff = uniforms.uDamageScuff;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -248,6 +251,7 @@ function attachBodyLiveryShader(
          uniform float uStyle;
          uniform sampler2D uSideDecal;
          uniform sampler2D uTopDecal;
+         uniform float uDamageScuff;
          varying vec3 vRestPos;
          varying vec3 vRestNormal;`
       )
@@ -304,13 +308,21 @@ function attachBodyLiveryShader(
          float louverSlits = smoothstep(0.68, 0.88, sin(vRestPos.x * 78.0)) * louverZone;
          float detailDarken = 1.0 - max(max(seamNose, seamCover) * 0.44, louverSlits * 0.56);
 
+         // Collision paint scrape & exposed raw carbon-fiber scuff marks on nose and outer sidepods
+         if (uDamageScuff > 0.02) {
+           float scrapeWave = sin(vRestPos.x * 34.0 + vRestPos.y * 52.0) * cos(vRestPos.x * 21.0 - vRestPos.z * 41.0);
+           float edgeZone = max(smoothstep(0.42, 0.72, absZ), 1.0 - smoothstep(-2.75, -1.75, vRestPos.x));
+           float scuffMask = smoothstep(0.32, 0.78, scrapeWave * 0.5 + 0.5) * edgeZone * clamp(uDamageScuff * 1.15, 0.0, 0.92);
+           paintCol = mix(paintCol, vec3(0.08, 0.09, 0.11), scuffMask);
+         }
+
          // Sculpted cavity / floor undercut ambient occlusion to eliminate flat plastic look
          float underAO = mix(0.66, 1.0, smoothstep(0.03, 0.29, vRestPos.y));
          float downwardAO = mix(0.78, 1.0, smoothstep(-0.55, 0.15, rn.y));
          diffuseColor.rgb = paintCol * underAO * downwardAO * detailDarken;`
       );
   };
-  mat.customProgramCacheKey = () => 'apexgp-body-livery-v5';
+  mat.customProgramCacheKey = () => 'apexgp-body-livery-v6';
 }
 
 function decalStyleToIndex(style: DecalStyle): number {
@@ -462,7 +474,18 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     uStyle: { value: decalStyleToIndex(spec.defaultCustomization.decalStyle) },
     uSideDecal: { value: sideDecalTex },
     uTopDecal: { value: topDecalTex },
+    uDamageScuff: { value: 0 },
   };
+
+  interface RestMeshPose {
+    mesh: THREE.Mesh;
+    pos: THREE.Vector3;
+    rot: THREE.Euler;
+  }
+  const frontWingParts: RestMeshPose[] = [];
+  const frontEndplateParts: RestMeshPose[] = [];
+  const rearWingParts: RestMeshPose[] = [];
+  const rearEndplateParts: RestMeshPose[] = [];
 
   const bodyMaterials: THREE.MeshPhysicalMaterial[] = [];
   const frontWingMat = new THREE.MeshPhysicalMaterial({
@@ -647,6 +670,12 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
         mesh.material = bMat;
       }
     } else if (matName.includes('frontwing') || ancestorName === 'front-wing') {
+      const pose: RestMeshPose = { mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() };
+      if (matName.includes('endplate')) {
+        frontEndplateParts.push(pose);
+      } else {
+        frontWingParts.push(pose);
+      }
       if (matName.includes('carbon')) {
         mesh.material = carbonMat;
       } else if (matName.includes('endplate')) {
@@ -655,6 +684,12 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
         mesh.material = frontWingMat;
       }
     } else if (matName.includes('rearwing') || matName.includes('rearendplate') || ancestorName === 'rear-wing') {
+      const pose: RestMeshPose = { mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() };
+      if (matName.includes('endplate')) {
+        rearEndplateParts.push(pose);
+      } else {
+        rearWingParts.push(pose);
+      }
       if (matName.includes('carbon')) {
         mesh.material = carbonMat;
       } else if (matName.includes('endplate')) {
@@ -939,6 +974,44 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     wheelBlurMat.opacity = THREE.MathUtils.clamp((speedKmh - 55) / 145, 0, 0.78);
   }
 
+  function setDamageState(frontDmg: number, rearDmg: number, bodyDmg: number): void {
+    const f = THREE.MathUtils.clamp(frontDmg, 0, 1);
+    const r = THREE.MathUtils.clamp(rearDmg, 0, 1);
+    const b = THREE.MathUtils.clamp(bodyDmg, 0, 1);
+    bodyUniforms.uDamageScuff.value = Math.max(b, f * 0.65, r * 0.5);
+
+    // Front wing droop/tilt & progressive endplate detachment on hard front impacts
+    for (let i = 0; i < frontWingParts.length; i++) {
+      const p = frontWingParts[i];
+      const sign = i % 2 === 0 ? 1 : -1;
+      p.mesh.visible = f < 0.92 || i === 0;
+      p.mesh.position.set(p.pos.x, p.pos.y - f * 0.055, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + sign * f * 0.14, p.rot.y + sign * f * 0.07, p.rot.z - f * 0.11);
+    }
+    for (let i = 0; i < frontEndplateParts.length; i++) {
+      const p = frontEndplateParts[i];
+      const snapThreshold = i % 2 === 0 ? 0.48 : 0.76;
+      p.mesh.visible = f < snapThreshold;
+      p.mesh.position.set(p.pos.x, p.pos.y - f * 0.06, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + (i % 2 === 0 ? 1 : -1) * f * 0.22, p.rot.y, p.rot.z - f * 0.15);
+    }
+
+    // Rear wing skew & endplate detachment on rear/wall impacts
+    for (let i = 0; i < rearWingParts.length; i++) {
+      const p = rearWingParts[i];
+      p.mesh.position.set(p.pos.x, p.pos.y - r * 0.035, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + r * 0.16, p.rot.y - r * 0.08, p.rot.z + r * 0.09);
+    }
+    for (let i = 0; i < rearEndplateParts.length; i++) {
+      const p = rearEndplateParts[i];
+      p.mesh.visible = i % 2 === 0 ? r < 0.75 : true;
+      p.mesh.rotation.set(p.rot.x + r * 0.18, p.rot.y, p.rot.z + r * 0.10);
+    }
+    rearWingBrand.visible = r < 0.85;
+    rearWingBrand.position.set(0, 0.49 - r * 0.035, -2.26);
+    rearWingBrand.rotation.set(-0.14 + r * 0.12, 0, r * 0.15);
+  }
+
   return {
     root,
     wheels,
@@ -954,6 +1027,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     applyCustomization,
     updateCockpitDash,
     setDrsOpen,
+    setDamageState,
   };
 }
 
@@ -1043,8 +1117,13 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
   contactShadow.rotation.x = -Math.PI / 2;
   const setBrakeGlow = (_heat: number): void => {};
   const setWheelBlur = (_speedKmh: number): void => {};
+  const setDamageState = (frontDmg: number, rearDmg: number, _bodyDmg: number): void => {
+    fw.visible = frontDmg < 0.8;
+    fw.rotation.z = frontDmg * 0.16;
+    drsFlap.rotation.z = rearDmg * 0.15;
+  };
   applyCustomization(spec.defaultCustomization);
-  return { root, wheels, wheelRestOffsets, wheelRadii, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen };
+  return { root, wheels, wheelRestOffsets, wheelRadii, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState };
 }
 
 export function buildFormulaCarMesh(spec: CarSpec): FormulaCarVisuals {

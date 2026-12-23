@@ -26,6 +26,10 @@ export interface VehicleTelemetry {
   wheelRotations: [number, number, number, number];
   wheelPositionsY: [number, number, number, number];
   wheelGroundY: [number, number, number, number];
+  frontWingDamage: number;
+  rearWingDamage: number;
+  chassisDamage: number;
+  integrityPct: number;
 }
 
 export interface VehicleInput {
@@ -100,6 +104,10 @@ export class RapierVehicle {
   private ersPct = 100;
   private ersActive = false;
 
+  public frontWingDamage = 0; // 0..1
+  public rearWingDamage = 0;  // 0..1
+  public chassisDamage = 0;   // 0..1
+
   constructor(world: RAPIER.World, spec: CarSpec, startPos: THREE.Vector3, startHeadingRad: number) {
     this.world = world;
     this.spec = spec;
@@ -140,6 +148,51 @@ export class RapierVehicle {
     this.longG = 0;
     this.drsActive = false;
     this.ersActive = false;
+    this.repairDamage();
+  }
+
+  public repairDamage(): void {
+    this.frontWingDamage = 0;
+    this.rearWingDamage = 0;
+    this.chassisDamage = 0;
+  }
+
+  public getIntegrityPct(): number {
+    const weighted = this.frontWingDamage * 0.42 + this.rearWingDamage * 0.26 + this.chassisDamage * 0.32;
+    return Math.max(0, Math.round((1 - THREE.MathUtils.clamp(weighted, 0, 1)) * 100));
+  }
+
+  public applyImpactDamage(
+    closingSpeedMs: number,
+    zone: 'front' | 'rear' | 'side'
+  ): { addedDmg: number; wingBroken: boolean } {
+    if (closingSpeedMs <= 2.4) {
+      return { addedDmg: 0, wingBroken: false };
+    }
+    const prevFront = this.frontWingDamage;
+    const prevRear = this.rearWingDamage;
+    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.4) / 34.0, 0.03, 0.58);
+
+    if (zone === 'front') {
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 1.18, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.45, 0, 1);
+    } else if (zone === 'rear') {
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 1.12, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.45, 0, 1);
+    } else {
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.88, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.38, 0, 1);
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.32, 0, 1);
+    }
+
+    const crossedFrontSnap =
+      (prevFront < 0.48 && this.frontWingDamage >= 0.48) ||
+      (prevFront < 0.76 && this.frontWingDamage >= 0.76);
+    const crossedRearSnap = prevRear < 0.75 && this.rearWingDamage >= 0.75;
+    return {
+      addedDmg: severity,
+      wingBroken: crossedFrontSnap || crossedRearSnap,
+    };
   }
 
   /**
@@ -413,9 +466,12 @@ export class RapierVehicle {
       const vLong = wVel.dot(wForward);
       const vLat = wVel.dot(wRight);
 
-      // High-grip F1 cornering curve (smooth, progressive, no sudden front washout)
+      // High-grip F1 cornering curve (front wing damage degrades front aero bite & induces realistic understeer)
       const handlingScale = this.spec.handling / 90;
-      const peakGrip = Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale;
+      const dmgGripFactor = isFront
+        ? 1 - this.frontWingDamage * 0.24 - this.chassisDamage * 0.06
+        : 1 - this.rearWingDamage * 0.14 - this.chassisDamage * 0.06;
+      const peakGrip = Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale * dmgGripFactor;
       let latForce: number;
       if (Math.abs(vLong) < 3.0) {
         latForce = THREE.MathUtils.clamp(-vLat * 1100 * surfaceGrip, -peakGrip, peakGrip);
@@ -444,7 +500,8 @@ export class RapierVehicle {
           const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
           const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
           const ersPull = this.ersActive ? 1.24 : 1.0;
-          longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull;
+          const engineHealth = 1.0 - this.chassisDamage * 0.14;
+          longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull * engineHealth;
         }
       }
 
@@ -496,15 +553,17 @@ export class RapierVehicle {
       this.body.addTorque({ x: 0, y: yawTorque, z: 0 }, true);
     }
 
-    // Ground-effect Aerodynamic Downforce & Drag
+    // Ground-effect Aerodynamic Downforce & Drag (wing & bodywork damage reduces downforce and adds aero drag)
     if (wheelsOnGround > 0) {
-      const downforceCoeff = (this.spec.downforce / 90) * (this.drsActive ? 0.90 : 1.22) * wakeDownforceMultiplier;
+      const aeroHealth = 1.0 - this.frontWingDamage * 0.18 - this.rearWingDamage * 0.15;
+      const downforceCoeff = (this.spec.downforce / 90) * (this.drsActive ? 0.90 : 1.22) * wakeDownforceMultiplier * aeroHealth;
       const downforce = Math.min(24000, speedMs * speedMs * 2.8 * downforceCoeff);
       const dfVec = up.clone().multiplyScalar(-downforce);
       this.body.addForce({ x: dfVec.x, y: dfVec.y, z: dfVec.z }, true);
     }
 
-    const dragCoeff = (this.drsActive ? 0.19 : 0.26) * wakeDragMultiplier;
+    const dmgDragMult = 1.0 + this.frontWingDamage * 0.08 + this.rearWingDamage * 0.16 + this.chassisDamage * 0.12;
+    const dragCoeff = (this.drsActive ? 0.19 : 0.26) * wakeDragMultiplier * dmgDragMult;
     const aeroDrag = vel.clone().multiplyScalar(-speedMs * dragCoeff);
     this.body.addForce({ x: aeroDrag.x, y: aeroDrag.y, z: aeroDrag.z }, true);
 
@@ -577,6 +636,10 @@ export class RapierVehicle {
       wheelRotations: [this.wheelSpin, this.wheelSpin, this.wheelSpin, this.wheelSpin],
       wheelPositionsY: [...this.wheelPositionsY] as [number, number, number, number],
       wheelGroundY: [...this.wheelGroundY] as [number, number, number, number],
+      frontWingDamage: this.frontWingDamage,
+      rearWingDamage: this.rearWingDamage,
+      chassisDamage: this.chassisDamage,
+      integrityPct: this.getIntegrityPct(),
     };
   }
 }
