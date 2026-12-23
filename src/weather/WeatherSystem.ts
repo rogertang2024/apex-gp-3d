@@ -129,9 +129,9 @@ export class WeatherSystem {
       this.scene.fog = null;
       this.scene.background = new THREE.Color(0x0d1320);
       this.scene.environment = this.studioEnvTexture;
-      this.scene.environmentIntensity = 0.42;
-      this.sunLight.intensity = 0.4;
-      this.hemiLight.intensity = 0.25;
+      this.scene.environmentIntensity = 0.95;
+      this.sunLight.intensity = 0.0;
+      this.hemiLight.intensity = 0.15;
     }
   }
 
@@ -189,16 +189,25 @@ export class WeatherSystem {
     const u = envSky.material.uniforms;
     u['turbidity'].value = turbidity;
     u['rayleigh'].value = rayleigh;
-    u['mieCoefficient'].value = 0.005;
-    u['mieDirectionalG'].value = 0.82;
+    u['mieCoefficient'].value = 0.003;
+    u['mieDirectionalG'].value = 0.85;
     u['sunPosition'].value.copy(sunDir);
     envScene.add(envSky);
+
+    // Add realistic sunlit tarmac ground bounce hemisphere so metallic/clearcoat sidepods never reflect black void
+    const envGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(220, 220),
+      new THREE.MeshBasicMaterial({ color: 0x383e48, side: THREE.DoubleSide })
+    );
+    envGround.rotation.x = -Math.PI / 2;
+    envGround.position.y = -2.0;
+    envScene.add(envGround);
 
     this.skyEnvTarget?.dispose();
     this.skyEnvTarget = this.pmrem.fromScene(envScene, 0.03);
     this.scene.environment = this.skyEnvTarget.texture;
-    // Balanced IBL so directional sun-facing panels pop strongly against cool shaded sides
-    this.scene.environmentIntensity = this.weather === 'sunny' ? 0.36 : 0.45;
+    // Match showroom reflection richness so car paint, rims, and clearcoat look consistent on track
+    this.scene.environmentIntensity = this.weather === 'sunny' ? 0.92 : 0.85;
   }
 
   private applyLighting(drawDistance: number): void {

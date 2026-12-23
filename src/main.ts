@@ -525,6 +525,7 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   appState = 'menu';
   canDrive = false;
   $('app').classList.remove('in-race');
+  garageShowroom.group.visible = true;
   weatherSystem.setMenuMode(true);
   pauseOverlay.classList.add('hidden');
   resultsOverlay.classList.add('hidden');
@@ -533,6 +534,7 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   hud.classList.add('hidden');
   menuScreen.classList.remove('hidden');
   soundEngine.update(0.1, 0, 0, 'asphalt', false, false);
+  garageShowroom.showCar(getCarSpecById(selectedCarId), currentCustomization);
   syncMultiplayerLobbyUi();
   openMenuPanel(openPanelId);
 }
@@ -634,6 +636,7 @@ function startRaceSession(): void {
 
 function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?: NetRaceSettings): void {
   soundEngine.playStartup();
+  garageShowroom.group.visible = false; // Prevent garage DirectionalLights from illuminating the race circuit!
   $('app').classList.add('in-race');
   menuScreen.classList.add('hidden');
   resultsOverlay.classList.add('hidden');
@@ -956,9 +959,20 @@ function renderSavedDesigns(): void {
     loadBtn.className = 'btn-secondary';
     loadBtn.textContent = 'Load';
     loadBtn.onclick = () => {
+      if (d.carId && d.carId !== selectedCarId) {
+        selectedCarId = d.carId;
+        StorageManager.setSelectedCarId(selectedCarId);
+        renderCarList();
+      }
       currentCustomization = { ...d.customization };
       syncCustomizationInputs();
       applyAndSaveCustomization();
+      const spec = getCarSpecById(selectedCarId);
+      void ensureCarModelForSpec(spec).then(() => {
+        if (selectedCarId === spec.id) {
+          garageShowroom.showCar(spec, currentCustomization);
+        }
+      });
     };
     row.appendChild(loadBtn);
     container.appendChild(row);
@@ -2089,6 +2103,23 @@ function animate(now: number): void {
       const pVec = new THREE.Vector3(t.x, t.y, t.z);
       const pQuat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
 
+      const restOffsets = playerVisuals.wheelRestOffsets;
+      const wheelRadii = playerVisuals.wheelRadii;
+      const lowestTireBottomLocal = Math.min(
+        restOffsets[0].y - wheelRadii[0],
+        restOffsets[1].y - wheelRadii[1],
+        restOffsets[2].y - wheelRadii[2],
+        restOffsets[3].y - wheelRadii[3]
+      );
+      const avgGroundY =
+        (telemetry.wheelGroundY[0] +
+          telemetry.wheelGroundY[1] +
+          telemetry.wheelGroundY[2] +
+          telemetry.wheelGroundY[3]) *
+        0.25;
+      // Lock chassis ride height to the exact same GLB wheel-to-wishbone stance as the Garage Showroom!
+      pVec.y = avgGroundY - lowestTireBottomLocal;
+
       // Sync player car visuals, ground contact shadow, brake disc glow, steering wheel & flush road-seated wheels
       playerVisuals.root.position.copy(pVec);
       playerVisuals.root.quaternion.copy(pQuat);
@@ -2117,8 +2148,6 @@ function animate(now: number): void {
         lastGearNum = telemetry.gear;
       }
 
-      const restOffsets = playerVisuals.wheelRestOffsets;
-      const wheelRadii = playerVisuals.wheelRadii;
       for (let i = 0; i < 4; i++) {
         const localW = new THREE.Vector3(restOffsets[i].x, restOffsets[i].y, restOffsets[i].z);
         const wPos = localW.applyQuaternion(pQuat).add(pVec);
@@ -2378,24 +2407,10 @@ async function bootstrap(): Promise<void> {
   void ensureRapierReady();
 
   const initialSpec = getCarSpecById(selectedCarId);
-  let timedOut = false;
-  const carLoadPromise = preloadActiveCarFirst(initialSpec);
-  await Promise.race([
-    carLoadPromise,
-    new Promise<void>((resolve) =>
-      window.setTimeout(() => {
-        timedOut = true;
-        resolve();
-      }, 1200)
-    ),
-  ]);
-  if (timedOut) {
-    void carLoadPromise.then(() => {
-      if (appState === 'menu') {
-        garageShowroom.showCar(getCarSpecById(selectedCarId), currentCustomization);
-      }
-    });
-  }
+  // Load ONLY the active car GLB (~450 KB) before showing the garage so the showroom & race always use the exact same 3D GLB model,
+  // while preloading remaining car models silently in the background.
+  await ensureCarModelForSpec(initialSpec);
+  void preloadActiveCarFirst(initialSpec);
 
   loadingProgress.style.width = '90%';
   renderCarList();
