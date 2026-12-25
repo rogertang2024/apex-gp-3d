@@ -400,16 +400,26 @@ function attachBodyLiveryShader(
          }
 
          if (totalDmg > 0.28) {
-           float sootZone = smoothstep(-0.15, 0.45, vRestPos.x)
+           float frontScorch = (1.0 - smoothstep(-2.65, -0.70, vRestPos.x))
+             * smoothstep(0.10, 0.28, vRestPos.y)
+             * smoothstep(0.22, 0.72, uFrontDmg);
+           float sideScorch = smoothstep(-1.05, -0.35, vRestPos.x)
+             * (1.0 - smoothstep(0.55, 1.10, vRestPos.x))
+             * smoothstep(0.22, 0.46, absZ)
+             * smoothstep(0.38, 0.88, uBodyDmg) * 0.65;
+           float rearDominance = clamp((uRearDmg - uFrontDmg * 0.55) * 1.8, 0.0, 1.0);
+           float rearScorch = smoothstep(0.15, 0.65, vRestPos.x)
              * (1.0 - smoothstep(1.55, 2.05, vRestPos.x))
-             * smoothstep(0.22, 0.52, vRestPos.y);
-           float soot = sootZone * smoothstep(0.28, 0.78, totalDmg);
-           paintCol = mix(paintCol, vec3(0.03, 0.03, 0.035), soot * 0.88);
+             * smoothstep(0.22, 0.52, vRestPos.y)
+             * rearDominance;
+           float sootZone = clamp(max(frontScorch, max(sideScorch, rearScorch)), 0.0, 1.0);
+           float soot = sootZone * smoothstep(0.28, 0.76, totalDmg);
+           paintCol = mix(paintCol, vec3(0.025, 0.025, 0.03), soot * 0.90);
 
-           // Glowing ember burn cracks on engine cover when car is on fire
-           float fireBurn = sootZone * smoothstep(0.82, 0.92, totalDmg)
-             * smoothstep(0.55, 0.88, sin(vRestPos.x * 28.0 + sin(vRestPos.y * 34.0) * 2.0) * 0.5 + 0.5);
-           paintCol = mix(paintCol, vec3(1.8, 0.42, 0.05), fireBurn);
+           // Glowing ember burn cracks on the damaged zone when car is on fire
+           float crackPattern = sin(vRestPos.x * 28.0 + sin(vRestPos.y * 34.0 + vRestPos.z * 22.0) * 2.2) * 0.5 + 0.5;
+           float fireBurn = sootZone * smoothstep(0.82, 0.92, totalDmg) * smoothstep(0.58, 0.90, crackPattern);
+           paintCol = mix(paintCol, vec3(2.1, 0.48, 0.06), fireBurn);
          }
 
          // Sculpted cavity / floor undercut ambient occlusion to eliminate flat plastic look
@@ -424,7 +434,7 @@ function attachBodyLiveryShader(
          roughnessFactor = mix(roughnessFactor, 0.90, clamp(vDentAmount * 0.7 + uBodyDmg * 0.55, 0.0, 0.92));`
       );
   };
-  mat.customProgramCacheKey = () => 'apexgp-body-livery-v7';
+  mat.customProgramCacheKey = () => 'apexgp-body-livery-v8';
 }
 
 function decalStyleToIndex(style: DecalStyle): number {

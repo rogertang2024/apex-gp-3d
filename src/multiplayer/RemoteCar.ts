@@ -24,6 +24,8 @@ export class RemoteCar {
   public finished = false;
   public finishTimeSec = 0;
   public hasState = false;
+  public frontDamage = 0;
+  public rearDamage = 0;
   public bodyDamage = 0;
   public totalDamage = 0;
 
@@ -62,11 +64,11 @@ export class RemoteCar {
     this.totalProgress = s.prog;
     this.lap = s.lap;
     this.targetSteer = s.steer;
-    const fDmg = s.frontDmg ?? 0;
-    const rDmg = s.rearDmg ?? 0;
+    this.frontDamage = s.frontDmg ?? 0;
+    this.rearDamage = s.rearDmg ?? 0;
     this.bodyDamage = s.bodyDmg ?? 0;
-    this.totalDamage = fDmg * 0.42 + rDmg * 0.26 + this.bodyDamage * 0.32;
-    this.visuals.setDamageState(fDmg, rDmg, this.bodyDamage);
+    this.totalDamage = this.frontDamage * 0.42 + this.rearDamage * 0.26 + this.bodyDamage * 0.32;
+    this.visuals.setDamageState(this.frontDamage, this.rearDamage, this.bodyDamage);
     this.lastSnapMs = nowMs;
     if (!this.hasState) {
       // First packet: snap so the car doesn't slide in from the spawn point.

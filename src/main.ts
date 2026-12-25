@@ -199,6 +199,34 @@ sunLight.shadow.bias = -0.0004;
 sunLight.shadow.normalBias = 0.025;
 scene.add(sunLight, sunLight.target);
 
+const fireLight = new THREE.PointLight(0xff6a14, 0, 9.0, 1.6);
+fireLight.name = 'car-fire-light';
+scene.add(fireLight);
+
+function pickDamageEmitLocalOffset(frontDmg: number, rearDmg: number, bodyDmg: number): THREE.Vector3 {
+  if (rearDmg > frontDmg + 0.15) {
+    // Car was primarily rear-ended: emit from rear bodywork / exhaust cover
+    return new THREE.Vector3(
+      (Math.random() - 0.5) * 0.38,
+      0.08 + Math.random() * 0.08,
+      -1.05 - Math.random() * 0.55
+    );
+  }
+  if (bodyDmg > 0.68 && Math.random() < 0.18) {
+    // Secondary damaged front-sidepod radiator wisp
+    return new THREE.Vector3(
+      (Math.random() < 0.5 ? -1 : 1) * (0.38 + Math.random() * 0.16),
+      0.02 + Math.random() * 0.06,
+      0.25 + Math.random() * 0.65
+    );
+  }
+  // Default & forward/wall/bumper collisions: emit directly from the smashed front nosecone & front bulkhead
+  const zFront = 1.28 + Math.random() * 0.82;
+  const yFront = THREE.MathUtils.lerp(0.06, -0.13, (zFront - 1.28) / 0.82);
+  const xFront = (Math.random() - 0.5) * (zFront < 1.65 ? 0.46 : 0.30);
+  return new THREE.Vector3(xFront, yFront, zFront);
+}
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -385,11 +413,12 @@ function clearRaceObjects(): void {
   tireMarkSystem.clear();
   lightTimers.forEach((t) => clearTimeout(t));
   lightTimers = [];
+  fireLight.intensity = 0;
 }
 
 function buildWorldForCircuit(circuitId: string): void {
   // Rebuild fresh Rapier world & Three.js circuit objects
-  const toKeep = new Set<THREE.Object3D>([hemiLight, sunLight, sunLight.target, garageShowroom.group]);
+  const toKeep = new Set<THREE.Object3D>([hemiLight, sunLight, sunLight.target, fireLight, garageShowroom.group]);
   const keepNames = new Set([
     'atmospheric-sky',
     'daytime-sun',
@@ -513,6 +542,7 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   hud.classList.add('hidden');
   menuScreen.classList.remove('hidden');
   soundEngine.update(0.1, 0, 0, 'asphalt', false, false);
+  fireLight.intensity = 0;
   garageShowroom.showCar(getCarSpecById(selectedCarId), currentCustomization);
   syncMultiplayerLobbyUi();
   openMenuPanel(openPanelId);
@@ -2407,28 +2437,39 @@ function animate(now: number): void {
           particleSystem.emit(pVec, velVec, 'spark', 2);
         }
       }
-      // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the engine cover (player, friends & AI)
-      // Once integrity drops under 15%, the car catches fire with glowing flames, embers & thick smoke!
+      // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the actual damaged zone (front/side/rear)
+      // Once integrity drops under 15%, the car catches fire with turbulent flames, embers & flickering firelight!
       const localTotalDmg = (100 - telemetry.integrityPct) / 100;
       const localOnFire = telemetry.integrityPct < 15;
+      const pFrontDmg = playerVehicle.frontWingDamage;
+      const pRearDmg = playerVehicle.rearWingDamage;
+      const pBodyDmg = playerVehicle.chassisDamage;
       if (localOnFire && !localOnFireAnnounced) {
         localOnFireAnnounced = true;
-        showBroadcastToast('CRITICAL DAMAGE', 'ENGINE ON FIRE!', 'red', 3200);
+        showBroadcastToast('CRITICAL DAMAGE', 'CAR ON FIRE! FIND REPAIR STOP', 'red', 3200);
       }
       if (localTotalDmg >= 0.32) {
         const smokeSeverity = THREE.MathUtils.clamp((localTotalDmg - 0.32) / 0.45, 0, 1);
         if (Math.random() < 0.55 + smokeSeverity * 0.45) {
-          const engSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(pQuat).add(pVec);
+          const engSmokePos = pickDamageEmitLocalOffset(pFrontDmg, pRearDmg, pBodyDmg).applyQuaternion(pQuat).add(pVec);
           const puffCount = localOnFire ? 4 : smokeSeverity > 0.65 ? 3 : smokeSeverity > 0.3 ? 2 : 1;
           particleSystem.emit(engSmokePos, velVec, 'damage_smoke', puffCount);
         }
       }
       if (localOnFire) {
-        const firePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(pQuat).add(pVec);
-        particleSystem.emit(firePos, velVec, 'fire', 4);
+        const firePos = pickDamageEmitLocalOffset(pFrontDmg, pRearDmg, pBodyDmg).applyQuaternion(pQuat).add(pVec);
+        particleSystem.emit(firePos, velVec, 'fire', 6);
         if (Math.random() < 0.45) {
           particleSystem.emit(firePos, velVec, 'spark', 1);
         }
+        const lightLocal =
+          pRearDmg > pFrontDmg + 0.15
+            ? new THREE.Vector3(0, 0.38, -1.25)
+            : new THREE.Vector3(0, 0.32, 1.68);
+        fireLight.position.copy(lightLocal.applyQuaternion(pQuat).add(pVec));
+        fireLight.intensity = 3.2 + Math.sin(now * 0.033) * 0.95 + Math.sin(now * 0.079) * 0.55;
+      } else {
+        fireLight.intensity = 0;
       }
       for (const rc of remoteCars.values()) {
         if (rc.totalDamage >= 0.32) {
@@ -2437,11 +2478,15 @@ function animate(now: number): void {
           if (Math.random() < 0.5 + rcSev * 0.45) {
             const rcFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rc.quaternion);
             const rcVel = rcFwd.multiplyScalar(rc.speedMs);
-            const rcSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(rc.quaternion).add(rc.position);
+            const rcSmokePos = pickDamageEmitLocalOffset(rc.frontDamage, rc.rearDamage, rc.bodyDamage)
+              .applyQuaternion(rc.quaternion)
+              .add(rc.position);
             particleSystem.emit(rcSmokePos, rcVel, 'damage_smoke', rcOnFire ? 3 : rcSev > 0.5 ? 2 : 1);
             if (rcOnFire) {
-              const rcFirePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(rc.quaternion).add(rc.position);
-              particleSystem.emit(rcFirePos, rcVel, 'fire', 3);
+              const rcFirePos = pickDamageEmitLocalOffset(rc.frontDamage, rc.rearDamage, rc.bodyDamage)
+                .applyQuaternion(rc.quaternion)
+                .add(rc.position);
+              particleSystem.emit(rcFirePos, rcVel, 'fire', 4);
             }
           }
         }
@@ -2454,11 +2499,15 @@ function animate(now: number): void {
           if (Math.random() < 0.5 + aiSev * 0.45) {
             const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
             const aiVel = aiFwd.multiplyScalar(ai.speedMs);
-            const aiSmokePos = new THREE.Vector3(0, 0.32, -1.15).applyQuaternion(ai.quaternion).add(ai.position);
+            const aiSmokePos = pickDamageEmitLocalOffset(ai.frontDamage, ai.rearDamage, ai.bodyDamage)
+              .applyQuaternion(ai.quaternion)
+              .add(ai.position);
             particleSystem.emit(aiSmokePos, aiVel, 'damage_smoke', aiOnFire ? 3 : aiSev > 0.5 ? 2 : 1);
             if (aiOnFire) {
-              const aiFirePos = new THREE.Vector3(0, 0.24, -1.05).applyQuaternion(ai.quaternion).add(ai.position);
-              particleSystem.emit(aiFirePos, aiVel, 'fire', 3);
+              const aiFirePos = pickDamageEmitLocalOffset(ai.frontDamage, ai.rearDamage, ai.bodyDamage)
+                .applyQuaternion(ai.quaternion)
+                .add(ai.position);
+              particleSystem.emit(aiFirePos, aiVel, 'fire', 4);
             }
           }
         }

@@ -10,6 +10,8 @@ import { DEFAULT_CONTROLS } from '../src/storage/StorageManager';
 import { ReplayRecorder } from '../src/replay/ReplayRecorder';
 import { SpeedWindEffect } from '../src/rendering/SpeedWindEffect';
 import { TireMarkSystem } from '../src/rendering/TireMarkSystem';
+import { ParticleSystem } from '../src/rendering/ParticleSystem';
+import { RemoteCar } from '../src/multiplayer/RemoteCar';
 import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
 import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
 import { buildFormulaCarMesh } from '../src/vehicles/FormulaCarMesh';
@@ -584,6 +586,104 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
         if ((o as THREE.Mesh).isMesh && !o.visible) allVisible = false;
       });
       expect(allVisible).toBe(true);
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('emits shader-driven fire & smoke in ParticleSystem and tracks RemoteCar front/rear damage zones', () => {
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const fakeCtx = new Proxy(
+      {
+        createLinearGradient: () => ({ addColorStop: () => undefined }),
+        createRadialGradient: () => ({ addColorStop: () => undefined }),
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        measureText: (t: string) => ({ width: t.length * 10 }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<PropertyKey, unknown>)[prop];
+          return () => undefined;
+        },
+        set() {
+          return true;
+        },
+      }
+    );
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({
+        width: 256,
+        height: 256,
+        getContext: () => fakeCtx,
+      }),
+    };
+
+    try {
+      const scene = new THREE.Scene();
+      const ps = new ParticleSystem(scene);
+      const fireObj = scene.getObjectByName('engine-fire') as THREE.Points;
+      expect(fireObj).toBeTruthy();
+      expect((fireObj.material as THREE.ShaderMaterial).isShaderMaterial).toBe(true);
+
+      const pos = new THREE.Vector3(0, 0.4, 1.7);
+      const vel = new THREE.Vector3(0, 0, 20);
+      ps.emit(pos, vel, 'fire', 6);
+      ps.emit(pos, vel, 'damage_smoke', 3);
+      ps.update(1 / 60);
+
+      const lifeAttr = fireObj.geometry.getAttribute('aLife') as THREE.BufferAttribute;
+      const scaleAttr = fireObj.geometry.getAttribute('aScale') as THREE.BufferAttribute;
+      const seedAttr = fireObj.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
+      const activeIndices = Array.from(lifeAttr.array as Float32Array).filter((v) => v > 0);
+      expect(activeIndices.length).toBe(6);
+      expect((scaleAttr.array as Float32Array)[0]).toBeGreaterThan(0);
+      expect((seedAttr.array as Float32Array)[0]).toBeLessThan(0.5); // layer 0 hot core
+
+      // Advance past maxLife so flames die cleanly and clear resets attributes
+      for (let i = 0; i < 60; i++) ps.update(1 / 60);
+      expect(Array.from(lifeAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
+
+      ps.emit(pos, vel, 'fire', 4);
+      ps.update(1 / 60);
+      ps.clear();
+      expect(Array.from(lifeAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
+      expect(Array.from(scaleAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
+
+      // RemoteCar unpacks and exposes frontDamage & rearDamage
+      const rc = new RemoteCar(
+        scene,
+        {
+          peerId: 'p2',
+          index: 1,
+          name: 'Rival',
+          carId: CAR_CATALOG[0].id,
+          customization: { ...CAR_CATALOG[0].defaultCustomization },
+        },
+        new THREE.Vector3(0, 0, 0),
+        0
+      );
+      const packed = packSnapshot({
+        px: 1,
+        py: 0.5,
+        pz: 2,
+        qx: 0,
+        qy: 0,
+        qz: 0,
+        qw: 1,
+        speed: 30,
+        steer: 0,
+        lap: 1,
+        prog: 10,
+        frontDmg: 0.9,
+        rearDmg: 0.2,
+        bodyDmg: 0.5,
+      });
+      rc.applySnapshot(packed, 100);
+      expect(rc.frontDamage).toBeCloseTo(0.9, 1);
+      expect(rc.rearDamage).toBeCloseTo(0.2, 1);
+      expect(rc.bodyDamage).toBeCloseTo(0.5, 1);
+      expect(rc.totalDamage).toBeGreaterThan(0.5);
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;
     }
