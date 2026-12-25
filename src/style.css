@@ -1016,6 +1016,103 @@ html, body, #app {
   box-shadow: 0 0 12px rgba(250, 204, 21, 0.85);
 }
 
+/* Compact Fuel & Tire Health Bars */
+.status-pill-sec { min-width: 66px; }
+.ers-bar-fill.fuel-fill { background: #22c55e; }
+.ers-bar-fill.tire-fill { background: #38bdf8; }
+.ers-bar-fill.warn { background: #f59e0b !important; }
+.ers-bar-fill.low { background: #ef4444 !important; box-shadow: 0 0 10px rgba(239, 68, 68, 0.8); }
+.status-pill-sec.low .dock-kicker,
+.status-pill-sec.low .ers-val { color: #f87171; }
+.status-pill-sec.warn .ers-val { color: #fbbf24; }
+
+/* Pit Stop Interactive Service Menu */
+.pitstop-card {
+  width: min(560px, 92vw);
+  text-align: center;
+}
+.pitstop-sub {
+  margin: 4px 0 14px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.pitstop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.pit-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  background: rgba(18, 24, 36, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.pit-option:hover {
+  border-color: rgba(74, 222, 128, 0.65);
+  transform: translateY(-1px);
+}
+.pit-option.selected {
+  background: rgba(20, 56, 36, 0.82);
+  border-color: #22c55e;
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.25);
+}
+.pit-opt-check {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: transparent;
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pit-option.selected .pit-opt-check {
+  background: #22c55e;
+  color: #052e16;
+}
+.pit-opt-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+  margin-top: 6px;
+}
+.pit-opt-stat {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.pit-opt-time {
+  font-size: 11px;
+  font-weight: 800;
+  color: #4ade80;
+}
+.pitstop-summary {
+  margin-top: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.pitstop-summary strong {
+  color: #4ade80;
+  font-size: 15px;
+}
+
 kbd {
   display: inline-flex;
   align-items: center;

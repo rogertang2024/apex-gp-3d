@@ -297,11 +297,88 @@ let lastCollisionDamageMs = 0;
 const aiCollisionDamageMs = new Map<string, number>();
 let localOnFireAnnounced = false;
 let activeRepairStop: RepairStopZone | null = null;
+let pitMenuOpen = false;
+let pitChoices = { fuel: true, tires: true, repair: true };
+let pitServiceActive = false;
 let repairTimerSec = 0;
 let repairCooldownSec = 0;
 let repairToastAccum = 0;
+let lowFuelWarned = false;
+let lowTireWarned = false;
 let triggeredCheckpoints = new Set<number>();
 let broadcastToastTimer: number | null = null;
+
+function refreshPitStopMenuUi(): void {
+  const fOpt = $('pit-opt-fuel');
+  const tOpt = $('pit-opt-tires');
+  const rOpt = $('pit-opt-repair');
+  fOpt.classList.toggle('selected', pitChoices.fuel);
+  tOpt.classList.toggle('selected', pitChoices.tires);
+  rOpt.classList.toggle('selected', pitChoices.repair);
+
+  const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
+  const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
+  const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
+  $('pit-stat-fuel').textContent = `${curFuel}% → 100%`;
+  $('pit-stat-tires').textContent = `${curTire}% → 100%`;
+  $('pit-stat-repair').textContent = `${curInt}% → 100%`;
+
+  const totalSec =
+    (pitChoices.fuel ? 2.0 : 0) +
+    (pitChoices.tires ? 2.5 : 0) +
+    (pitChoices.repair ? 3.0 : 0);
+  $('pit-total-time').textContent = `${totalSec.toFixed(1)}s`;
+  const confirmBtn = $<HTMLButtonElement>('pit-confirm-btn');
+  confirmBtn.disabled = totalSec <= 0;
+  confirmBtn.textContent = totalSec > 0 ? `Start Pit Service (${totalSec.toFixed(1)}s)` : 'Select a Service';
+}
+
+function openPitStopMenu(stop: RepairStopZone): void {
+  activeRepairStop = stop;
+  pitMenuOpen = true;
+  pitServiceActive = false;
+  const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
+  const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
+  const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
+  // Auto-preselect whatever needs attention (or all 3 if everything is at 100% so user can easily inspect/toggle)
+  const anyNeeded = curFuel < 95 || curTire < 95 || curInt < 95;
+  pitChoices = anyNeeded
+    ? { fuel: curFuel < 95, tires: curTire < 95, repair: curInt < 95 }
+    : { fuel: true, tires: true, repair: true };
+  $('pitstop-kicker').textContent = stop.isMainPit ? 'PIT LANE · START/FINISH PIT STOP' : 'PIT LANE · TRACKSIDE REPAIR STOP';
+  refreshPitStopMenuUi();
+  $('pitstop-overlay').classList.remove('hidden');
+}
+
+function confirmPitStop(): void {
+  if (!activeRepairStop || !pitMenuOpen) return;
+  const totalSec =
+    (pitChoices.fuel ? 2.0 : 0) +
+    (pitChoices.tires ? 2.5 : 0) +
+    (pitChoices.repair ? 3.0 : 0);
+  if (totalSec <= 0) return;
+  pitMenuOpen = false;
+  pitServiceActive = true;
+  repairTimerSec = totalSec;
+  repairToastAccum = 0.25;
+  $('pitstop-overlay').classList.add('hidden');
+  showBroadcastToast('PIT SERVICE', `SERVICING CAR · ${totalSec.toFixed(1)}s`, 'green', 900);
+}
+
+function cancelPitStop(): void {
+  if (!activeRepairStop) return;
+  const stop = activeRepairStop;
+  const qStop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), stop.heading);
+  pitMenuOpen = false;
+  pitServiceActive = false;
+  activeRepairStop = null;
+  repairCooldownSec = 6.0;
+  $('pitstop-overlay').classList.add('hidden');
+  if (playerVehicle) {
+    playerVehicle.resetTo(stop.rejoinPos, stop.heading);
+    cameraController.snapTo(stop.rejoinPos, qStop);
+  }
+}
 
 function showBroadcastToast(
   kicker: string,
@@ -542,6 +619,10 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   weatherSystem.setMenuMode(true);
   pauseOverlay.classList.add('hidden');
   resultsOverlay.classList.add('hidden');
+  $('pitstop-overlay').classList.add('hidden');
+  pitMenuOpen = false;
+  pitServiceActive = false;
+  activeRepairStop = null;
   replayBar.classList.add('hidden');
   lightsGantry.classList.add('hidden');
   hud.classList.add('hidden');
@@ -751,10 +832,15 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   stuckTimer = 0;
   localOnFireAnnounced = false;
   activeRepairStop = null;
+  pitMenuOpen = false;
+  pitServiceActive = false;
   repairTimerSec = 0;
   repairCooldownSec = 0;
   repairToastAccum = 0;
+  lowFuelWarned = false;
+  lowTireWarned = false;
   triggeredCheckpoints.clear();
+  $('pitstop-overlay').classList.add('hidden');
   $('wrong-direction-sign').classList.add('hidden');
   $('stuck-banner').classList.add('hidden');
   currentLapGhostBuffer = [];
@@ -1397,6 +1483,41 @@ const saveControls = () => {
   $(id).addEventListener('change', saveControls);
 });
 
+// Pit Stop Service Menu listeners + keyboard shortcuts
+$('pit-opt-fuel').addEventListener('click', () => {
+  pitChoices.fuel = !pitChoices.fuel;
+  refreshPitStopMenuUi();
+});
+$('pit-opt-tires').addEventListener('click', () => {
+  pitChoices.tires = !pitChoices.tires;
+  refreshPitStopMenuUi();
+});
+$('pit-opt-repair').addEventListener('click', () => {
+  pitChoices.repair = !pitChoices.repair;
+  refreshPitStopMenuUi();
+});
+$('pit-confirm-btn').addEventListener('click', confirmPitStop);
+$('pit-cancel-btn').addEventListener('click', cancelPitStop);
+window.addEventListener('keydown', (e) => {
+  if (!pitMenuOpen) return;
+  if (e.key === '1') {
+    pitChoices.fuel = !pitChoices.fuel;
+    refreshPitStopMenuUi();
+  } else if (e.key === '2') {
+    pitChoices.tires = !pitChoices.tires;
+    refreshPitStopMenuUi();
+  } else if (e.key === '3') {
+    pitChoices.repair = !pitChoices.repair;
+    refreshPitStopMenuUi();
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    confirmPitStop();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    cancelPitStop();
+  }
+});
+
 // Pause, Results & Replay Buttons
 $('pause-resume').addEventListener('click', () => {
   appState = 'racing';
@@ -1831,6 +1952,39 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
   ersBar.style.width = `${tel.ersPct}%`;
   ersBar.classList.toggle('deploying', tel.ersActive);
   $('hud-drs').textContent = tel.ersActive ? 'ERS BOOST' : tel.drsActive ? 'ACTIVE' : drsZone ? 'READY' : 'CLOSED';
+
+  // Live Fuel % & Tire Health % (each lasts ~2 laps; pit for more!)
+  const fuelPct = THREE.MathUtils.clamp(tel.fuelPct, 0, 100);
+  $('hud-fuel-val').innerHTML = `${fuelPct}<small>%</small>`;
+  const fuelBar = $('hud-fuel-bar');
+  fuelBar.style.width = `${fuelPct}%`;
+  fuelBar.classList.toggle('warn', fuelPct <= 35 && fuelPct > 15);
+  fuelBar.classList.toggle('low', fuelPct <= 15);
+  const fuelSec = $('hud-fuel-sec');
+  fuelSec.classList.toggle('warn', fuelPct <= 35 && fuelPct > 15);
+  fuelSec.classList.toggle('low', fuelPct <= 15);
+  if (fuelPct <= 15 && !lowFuelWarned && canDrive) {
+    lowFuelWarned = true;
+    showBroadcastToast('LOW FUEL', 'PIT FOR MORE FUEL!', 'amber', 2600);
+  } else if (fuelPct > 30) {
+    lowFuelWarned = false;
+  }
+
+  const tirePct = THREE.MathUtils.clamp(tel.tireWearPct, 0, 100);
+  $('hud-tire-val').innerHTML = `${tirePct}<small>%</small>`;
+  const tireBar = $('hud-tire-bar');
+  tireBar.style.width = `${tirePct}%`;
+  tireBar.classList.toggle('warn', tirePct <= 35 && tirePct > 15);
+  tireBar.classList.toggle('low', tirePct <= 15);
+  const tireSec = $('hud-tire-sec');
+  tireSec.classList.toggle('warn', tirePct <= 35 && tirePct > 15);
+  tireSec.classList.toggle('low', tirePct <= 15);
+  if (tirePct <= 15 && !lowTireWarned && canDrive) {
+    lowTireWarned = true;
+    showBroadcastToast('WORN TIRES', 'PIT FOR NEW TIRES!', 'amber', 2600);
+  } else if (tirePct > 30) {
+    lowTireWarned = false;
+  }
 
   // Car Damage HUD indicator (only visible when damaged < 99%)
   const showDmg = tel.integrityPct < 99;
@@ -2291,7 +2445,7 @@ function animate(now: number): void {
       repairCooldownSec = Math.max(0, repairCooldownSec - dt);
     }
 
-    // Check entry into any trackside Repair Stop Bay (open side-of-road garage with pit crew)
+    // Check entry into any trackside Pit / Repair Stop Bay (including the Main Pit Stop at the start!)
     if (!activeRepairStop && repairCooldownSec <= 0 && canDrive && !localRaceFinished) {
       const btPit = playerVehicle.body.translation();
       for (const stop of circuit.repairStops) {
@@ -2300,16 +2454,13 @@ function animate(now: number): void {
         const along = Math.abs(dx * stop.tangent.x + dz * stop.tangent.z);
         const across = (dx * stop.normal.x + dz * stop.normal.z) * stop.side;
         if (along < 10.5 && across > -3.8 && across < 3.6) {
-          activeRepairStop = stop;
-          repairTimerSec = 3.0;
-          repairToastAccum = 0.25;
-          showBroadcastToast('REPAIR STOP', 'PIT CREW REPAIRING · 3.0s', 'green', 900);
+          openPitStopMenu(stop);
           break;
         }
       }
     }
 
-    // Hold car cleanly in bay during the 3-second repair stop, animate pit crew & sparks, then return to track at 100%!
+    // Hold car cleanly in bay while choosing services or while pit crew performs the selected services
     if (activeRepairStop) {
       const stop = activeRepairStop;
       const qStop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), stop.heading);
@@ -2322,30 +2473,47 @@ function animate(now: number): void {
       playerVehicle.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       physicsAccum = 0;
 
-      repairTimerSec -= dt;
-      repairToastAccum += dt;
-      if (repairToastAccum >= 0.2 && repairTimerSec > 0) {
-        repairToastAccum = 0;
-        showBroadcastToast('REPAIR STOP', `PIT CREW REPAIRING · ${repairTimerSec.toFixed(1)}s`, 'green', 600);
-      }
+      if (pitServiceActive) {
+        repairTimerSec -= dt;
+        repairToastAccum += dt;
+        if (repairToastAccum >= 0.2 && repairTimerSec > 0) {
+          repairToastAccum = 0;
+          showBroadcastToast('PIT SERVICE', `SERVICING CAR · ${repairTimerSec.toFixed(1)}s`, 'green', 600);
+        }
 
-      // Emit occasional wrench/impact-gun repair sparks around the car
-      if (Math.random() < 0.35) {
-        const sp = stop.center.clone().add(
-          new THREE.Vector3((Math.random() - 0.5) * 2.1, 0.35, (Math.random() - 0.5) * 4.2).applyQuaternion(qStop)
-        );
-        particleSystem.emit(sp, new THREE.Vector3(0, 1.5, 0), 'spark', 2);
-      }
+        // Emit occasional wrench/impact-gun repair sparks around the car
+        if (Math.random() < 0.35) {
+          const sp = stop.center.clone().add(
+            new THREE.Vector3((Math.random() - 0.5) * 2.1, 0.35, (Math.random() - 0.5) * 4.2).applyQuaternion(qStop)
+          );
+          particleSystem.emit(sp, new THREE.Vector3(0, 1.5, 0), 'spark', 2);
+        }
 
-      if (repairTimerSec <= 0) {
-        playerVehicle.pitRepair();
-        playerVisuals.setDamageState(0, 0, 0);
-        localOnFireAnnounced = false;
-        playerVehicle.resetTo(stop.rejoinPos, stop.heading);
-        cameraController.snapTo(stop.rejoinPos, qStop);
-        activeRepairStop = null;
-        repairCooldownSec = 6.0;
-        showBroadcastToast('PIT STOP COMPLETE', 'CAR FULLY REPAIRED · BACK ON TRACK', 'green', 2400);
+        if (repairTimerSec <= 0) {
+          const doneLabels: string[] = [];
+          if (pitChoices.fuel) {
+            playerVehicle.refuel();
+            lowFuelWarned = false;
+            doneLabels.push('FUEL 100%');
+          }
+          if (pitChoices.tires) {
+            playerVehicle.changeTires();
+            lowTireWarned = false;
+            doneLabels.push('NEW TIRES');
+          }
+          if (pitChoices.repair) {
+            playerVehicle.repairBodyOnly();
+            playerVisuals.setDamageState(0, 0, 0);
+            localOnFireAnnounced = false;
+            doneLabels.push('REPAIRED');
+          }
+          playerVehicle.resetTo(stop.rejoinPos, stop.heading);
+          cameraController.snapTo(stop.rejoinPos, qStop);
+          activeRepairStop = null;
+          pitServiceActive = false;
+          repairCooldownSec = 6.0;
+          showBroadcastToast('PIT STOP COMPLETE', doneLabels.join(' · ') || 'BACK ON TRACK', 'green', 2600);
+        }
       }
     }
 

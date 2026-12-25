@@ -460,6 +460,20 @@
             <div class="ers-bar-track"><div class="ers-bar-fill" id="hud-ers-bar"></div></div>
           </div>
 
+          <div class="dock-divider"></div>
+
+          <div class="dock-section status-pill-sec" id="hud-fuel-sec" title="Fuel level (lasts ~2 laps — pit for more!)">
+            <span class="dock-kicker">FUEL</span>
+            <span class="ers-val mono" id="hud-fuel-val">100<small>%</small></span>
+            <div class="ers-bar-track"><div class="ers-bar-fill fuel-fill" id="hud-fuel-bar"></div></div>
+          </div>
+
+          <div class="dock-section status-pill-sec" id="hud-tire-sec" title="Tire health (lasts ~2 laps — pit for fresh tires!)">
+            <span class="dock-kicker">TIRES</span>
+            <span class="ers-val mono" id="hud-tire-val">100<small>%</small></span>
+            <div class="ers-bar-track"><div class="ers-bar-fill tire-fill" id="hud-tire-bar"></div></div>
+          </div>
+
           <div class="dock-divider hidden" id="hud-dmg-divider"></div>
 
           <div class="dock-section dmg-sec hidden" id="hud-dmg-sec" title="Permanent race damage">
@@ -493,6 +507,43 @@
       <button class="btn-secondary" id="rep-cam">Camera</button>
       <input type="range" id="rep-scrubber" min="0" max="100" value="0" />
       <button class="btn-danger" id="rep-exit">Exit Replay</button>
+    </div>
+
+    <!-- Pit Stop Interactive Service Menu -->
+    <div id="pitstop-overlay" class="overlay hidden">
+      <div class="modal-card pitstop-card">
+        <span class="panel-kicker" id="pitstop-kicker">PIT LANE · MAIN PIT STOP</span>
+        <h2>Pit Crew Service</h2>
+        <p class="pitstop-sub">Select one or more services (keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, then <kbd>Enter</kbd>):</p>
+        <div class="pitstop-grid">
+          <button type="button" class="pit-option selected" id="pit-opt-fuel" data-service="fuel">
+            <span class="pit-opt-check">✓</span>
+            <strong class="pit-opt-title">MORE FUEL</strong>
+            <span class="pit-opt-stat mono" id="pit-stat-fuel">100% → 100%</span>
+            <span class="pit-opt-time mono">+2.0s</span>
+          </button>
+          <button type="button" class="pit-option selected" id="pit-opt-tires" data-service="tires">
+            <span class="pit-opt-check">✓</span>
+            <strong class="pit-opt-title">NEW TIRES</strong>
+            <span class="pit-opt-stat mono" id="pit-stat-tires">100% → 100%</span>
+            <span class="pit-opt-time mono">+2.5s</span>
+          </button>
+          <button type="button" class="pit-option selected" id="pit-opt-repair" data-service="repair">
+            <span class="pit-opt-check">✓</span>
+            <strong class="pit-opt-title">REPAIR CAR</strong>
+            <span class="pit-opt-stat mono" id="pit-stat-repair">100% → 100%</span>
+            <span class="pit-opt-time mono">+3.0s</span>
+          </button>
+        </div>
+        <div class="pitstop-summary mono">
+          <span>EST. STOP TIME:</span>
+          <strong id="pit-total-time">7.5s</strong>
+        </div>
+        <div class="modal-actions" style="margin-top:14px;">
+          <button class="btn-primary" id="pit-confirm-btn">Start Pit Service</button>
+          <button class="btn-secondary" id="pit-cancel-btn">Exit Without Service</button>
+        </div>
+      </div>
     </div>
 
     <!-- Pause Menu -->

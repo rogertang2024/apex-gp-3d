@@ -823,6 +823,46 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       expect(aiDmg).toBeGreaterThanOrEqual(0.32); // smoking after ~5 solid bumps
       expect(aiDmg).toBeLessThan(0.85); // still NOT on fire yet
 
+      // Start/Finish Main Pit Stop exists alongside the 2 mid-lap bays
+      expect(circuit.repairStops.length).toBe(3);
+      expect(circuit.repairStops[0].isMainPit).toBe(true);
+
+      // Individual pit services restore ONLY the selected resource
+      pVeh.refuel();
+      expect(pVeh.getFuelPct()).toBe(100);
+      expect(pVeh.getIntegrityPct()).toBeLessThan(100);
+      pVeh.repairBodyOnly();
+      expect(pVeh.getIntegrityPct()).toBe(100);
+      pVeh.changeTires();
+      expect(pVeh.getTireWearPct()).toBe(100);
+
+      // Driving full throttle on a clean flat world for 10s (600 ticks @ 60Hz) noticeably drains both fuel and tires (2-lap scale)
+      const flatWorld = new RAPIER.World({ x: 0, y: -9.82, z: 0 });
+      flatWorld.createCollider(RAPIER.ColliderDesc.cuboid(1000, 1, 1000).setTranslation(0, -1, 0));
+      const drainVeh = new RapierVehicle(flatWorld, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
+      let lastTel = drainVeh.step(
+        1 / 60,
+        { throttle: 1, brake: 0, steer: 0, drsRequested: false, ersBoost: false, shiftUp: false, shiftDown: false },
+        'asphalt',
+        DEFAULT_CONTROLS,
+        true,
+        false
+      );
+      for (let i = 0; i < 600; i++) {
+        lastTel = drainVeh.step(
+          1 / 60,
+          { throttle: 1, brake: 0, steer: 0, drsRequested: false, ersBoost: false, shiftUp: false, shiftDown: false },
+          'asphalt',
+          DEFAULT_CONTROLS,
+          true,
+          false
+        );
+        flatWorld.step();
+      }
+      expect(lastTel.fuelPct).toBeLessThan(95);
+      expect(lastTel.tireWearPct).toBeLessThan(95);
+      flatWorld.free();
+
       world.free();
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;

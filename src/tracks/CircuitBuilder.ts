@@ -51,6 +51,7 @@ export interface RepairStopZone {
   normal: THREE.Vector3;
   heading: number;
   rejoinPos: THREE.Vector3;
+  isMainPit?: boolean;
   crew: RepairStopCrewMember[];
 }
 
@@ -450,15 +451,16 @@ export function buildCircuit(
     return false;
   };
 
-  // Select straightest sample near 28% and 68% of the lap
-  for (const [k, targetFrac] of [
-    [0, 0.28],
-    [1, 0.68],
+  // Place Main Pit Stop right next to the Start/Finish straight (0.015), plus 2 mid-lap bays (0.28 and 0.68)
+  for (const [k, targetFrac, searchRange, isMainPit] of [
+    [0, 0.015, 10, true],
+    [1, 0.28, 36, false],
+    [2, 0.68, 36, false],
   ] as const) {
     const baseIdx = (startIdx + Math.floor(TRACK_SAMPLES * targetFrac)) % TRACK_SAMPLES;
     let bestIdx = baseIdx;
     let bestCurv = Infinity;
-    for (let offset = -36; offset <= 36; offset++) {
+    for (let offset = -searchRange; offset <= searchRange; offset++) {
       const cand = (baseIdx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
       const cVal = Math.abs(points[cand].curvature);
       if (cVal < bestCurv) {
@@ -466,14 +468,14 @@ export function buildCircuit(
         bestIdx = cand;
       }
     }
-    const side: 1 | -1 = k === 0 ? 1 : -1;
+    const side: 1 | -1 = k === 2 ? -1 : 1;
     const pt = points[bestIdx];
     const heading = Math.atan2(pt.tangent.x, pt.tangent.z);
     const bayCenter = pt.pos.clone().addScaledVector(pt.normal, side * (BARRIER_OFFSET + 3.4));
     const rejoinPt = points[(bestIdx + 9) % TRACK_SAMPLES];
     const rejoinPos = rejoinPt.pos.clone().addScaledVector(rejoinPt.normal, side * 3.5);
     repairStops.push({
-      id: `repair-bay-${k + 1}`,
+      id: isMainPit ? 'main-pit-stop' : `repair-bay-${k}`,
       sampleIdx: bestIdx,
       side,
       center: bayCenter,
@@ -481,6 +483,7 @@ export function buildCircuit(
       normal: pt.normal.clone(),
       heading,
       rejoinPos,
+      isMainPit,
       crew: [],
     });
   }

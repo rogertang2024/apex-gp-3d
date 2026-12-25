@@ -152,14 +152,35 @@ export class RapierVehicle {
   }
 
   /**
-   * Full pit-crew repair performed inside a trackside Repair Stop bay.
+   * Full pit-crew service restoring damage, tires, and fuel to 100%.
    */
   public pitRepair(): void {
+    this.repairBodyOnly();
+    this.changeTires();
+    this.refuel();
+  }
+
+  public repairBodyOnly(): void {
     this.frontWingDamage = 0;
     this.rearWingDamage = 0;
     this.chassisDamage = 0;
+  }
+
+  public changeTires(): void {
     this.tireWearPct = 100;
+    this.tireTempC = 82;
+  }
+
+  public refuel(): void {
     this.fuelPct = 100;
+  }
+
+  public getTireWearPct(): number {
+    return Math.round(this.tireWearPct);
+  }
+
+  public getFuelPct(): number {
+    return Math.round(this.fuelPct);
   }
 
   /**
@@ -498,12 +519,18 @@ export class RapierVehicle {
       const vLong = wVel.dot(wForward);
       const vLat = wVel.dot(wRight);
 
-      // High-grip F1 cornering curve (front wing damage degrades front aero bite & induces realistic understeer)
+      // High-grip F1 cornering curve (front wing damage & worn tires degrade grip realistically)
       const handlingScale = this.spec.handling / 90;
       const dmgGripFactor = isFront
         ? 1 - this.frontWingDamage * 0.24 - this.chassisDamage * 0.06
         : 1 - this.rearWingDamage * 0.14 - this.chassisDamage * 0.06;
-      const peakGrip = Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale * dmgGripFactor;
+      const tireHealthFrac = THREE.MathUtils.clamp(this.tireWearPct / 100, 0, 1);
+      const tireGripFactor =
+        tireHealthFrac >= 0.4
+          ? 0.90 + ((tireHealthFrac - 0.4) / 0.6) * 0.10
+          : 0.58 + (tireHealthFrac / 0.4) * 0.32;
+      const peakGrip =
+        Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale * dmgGripFactor * tireGripFactor;
       let latForce: number;
       if (Math.abs(vLong) < 3.0) {
         latForce = THREE.MathUtils.clamp(-vLat * 1100 * surfaceGrip, -peakGrip, peakGrip);
@@ -532,7 +559,8 @@ export class RapierVehicle {
           const tcFactor = controls.tractionControl && surfaceGrip < 0.75 ? 0.78 : 1.0;
           const slipstreamPull = 1.0 + wakeAdvantage * 0.6;
           const ersPull = this.ersActive ? 1.24 : 1.0;
-          const engineHealth = (1.0 - this.chassisDamage * 0.14) * smokeFirePowerMult;
+          const fuelMult = this.fuelPct <= 0.1 ? 0.18 : 1.0; // Empty tank drops into limp mode
+          const engineHealth = (1.0 - this.chassisDamage * 0.14) * smokeFirePowerMult * fuelMult;
           longForce += 12400 * powerScale * taper * this.throttleSmoothed * tcFactor * slipstreamPull * ersPull * engineHealth;
         }
       }
@@ -623,13 +651,17 @@ export class RapierVehicle {
     // Wheel spin visual
     this.wheelSpin += (forwardSpeed / this.wheelRadius) * dt;
 
-    // Tire temperature, wear & fuel simulation
+    // Tire temperature, wear & fuel simulation (calibrated to last ~2 laps = ~6,800m on track)
     const targetTemp = 68 + Math.min(48, speedKmh * 0.14 + Math.abs(this.steerRamp) * 14);
     this.tireTempC += (targetTemp - this.tireTempC) * dt * 0.25;
-    if (speedKmh > 20) {
-      const wearRate = (surface === 'gravel' ? 0.08 : 0.015) * (1 + Math.abs(this.steerRamp) * 0.8);
-      this.tireWearPct = Math.max(10, this.tireWearPct - wearRate * dt);
-      this.fuelPct = Math.max(0, this.fuelPct - (0.012 + this.throttleSmoothed * 0.025) * dt);
+    if (canDrive && speedMs > 1.5) {
+      const distStepM = speedMs * dt;
+      const twoLapDistM = 6800;
+      const offTrackMult = surface === 'gravel' || surface === 'grass' ? 2.2 : 1.0;
+      const tireWearDrop = (distStepM / twoLapDistM) * (90 + Math.abs(this.steerRamp) * 28) * offTrackMult;
+      const fuelDrop = (distStepM / twoLapDistM) * (70 + this.throttleSmoothed * 50);
+      this.tireWearPct = Math.max(0, this.tireWearPct - tireWearDrop);
+      this.fuelPct = Math.max(0, this.fuelPct - fuelDrop);
     }
 
     // RPM calculation
