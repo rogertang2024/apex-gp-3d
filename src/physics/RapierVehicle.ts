@@ -188,25 +188,26 @@ export class RapierVehicle {
     closingSpeedMs: number,
     zone: 'front' | 'rear' | 'side'
   ): { addedDmg: number; wingBroken: boolean } {
-    if (closingSpeedMs <= 2.4) {
+    if (closingSpeedMs <= 2.2) {
       return { addedDmg: 0, wingBroken: false };
     }
     const prevFront = this.frontWingDamage;
     const prevRear = this.rearWingDamage;
-    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.4) / 34.0, 0.03, 0.58);
+    // Calibrated so ~5 solid bumps trigger smoke (32% dmg) and ~12-14 bumps trigger fire (85% dmg)
+    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18);
 
     if (zone === 'front') {
-      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 1.18, 0, 1);
-      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.62, 0, 1);
-      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.32, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.85, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.48, 0, 1);
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.22, 0, 1);
     } else if (zone === 'rear') {
-      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 1.18, 0, 1);
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.94, 0, 1);
       this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.62, 0, 1);
-      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.28, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.36, 0, 1);
     } else {
-      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.95, 0, 1);
-      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.52, 0, 1);
-      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.48, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.72, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.40, 0, 1);
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.36, 0, 1);
     }
 
     const crossedFrontSnap =

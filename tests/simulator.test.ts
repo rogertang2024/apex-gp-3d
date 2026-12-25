@@ -512,14 +512,22 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     expect(rub.addedDmg).toBe(0);
     expect(vehicle.getIntegrityPct()).toBe(100);
 
-    // Heavy nose-first barrier/car collision damages front wing & triggers wing-snap threshold
+    // Heavy nose-first hit deals moderate damage without instant smoke/fire; 4 solid hits cross wing-snap & smoke
     const hit1 = vehicle.applyImpactDamage(18.5, 'front');
-    expect(hit1.addedDmg).toBeGreaterThan(0.3);
+    expect(hit1.addedDmg).toBeGreaterThan(0.1);
+    expect(hit1.addedDmg).toBeLessThan(0.25);
+    expect(vehicle.getIntegrityPct()).toBeGreaterThan(80);
+    expect(vehicle.getIntegrityPct()).toBeLessThan(95);
+
+    vehicle.applyImpactDamage(18.5, 'front');
+    vehicle.applyImpactDamage(18.5, 'front');
+    const hit4 = vehicle.applyImpactDamage(18.5, 'front');
     expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
     expect(vehicle.rearWingDamage).toBeGreaterThan(0);
-    expect(hit1.wingBroken).toBe(true);
+    expect(hit4.wingBroken).toBe(true);
     const integrityAfterCrash = vehicle.getIntegrityPct();
-    expect(integrityAfterCrash).toBeLessThan(80);
+    expect(integrityAfterCrash).toBeLessThan(70); // smoking (<= 68%)
+    expect(integrityAfterCrash).toBeGreaterThan(25); // nowhere near on fire (< 15%)
 
     // Resetting car to track must NOT repair any aero or chassis damage
     vehicle.resetTo(new THREE.Vector3(0, 0, 0), 0);
@@ -797,15 +805,23 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
         expect(Math.abs(aiRacers[i].lateralOffset - initialLats[i])).toBeLessThan(0.05);
       }
 
-      // Rear-ending an AI car deals equal-or-greater total weighted damage and puts it into smoke quickly
+      // Rear-ending an AI car deals equal-or-greater total weighted damage; ~5 solid hits trigger smoke, not 1
       const pVeh = new RapierVehicle(world, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
       const aiTarget = aiRacers[0];
-      pVeh.applyImpactDamage(18, 'front');
-      aiTarget.applyImpactDamage(18, 'rear');
+      pVeh.applyImpactDamage(10, 'front');
+      aiTarget.applyImpactDamage(10, 'rear');
+      const oneHitAiDmg = aiTarget.frontDamage * 0.42 + aiTarget.rearDamage * 0.26 + aiTarget.bodyDamage * 0.32;
+      expect(oneHitAiDmg).toBeLessThan(0.12); // definitely not smoking or burning after 1 bump
+
+      for (let h = 0; h < 5; h++) {
+        pVeh.applyImpactDamage(10, 'front');
+        aiTarget.applyImpactDamage(10, 'rear');
+      }
       const playerDmg = (100 - pVeh.getIntegrityPct()) / 100;
       const aiDmg = aiTarget.frontDamage * 0.42 + aiTarget.rearDamage * 0.26 + aiTarget.bodyDamage * 0.32;
-      expect(aiDmg).toBeGreaterThanOrEqual(playerDmg - 0.01);
-      expect(aiDmg).toBeGreaterThanOrEqual(0.32); // smoking threshold reached on a hard bump
+      expect(aiDmg).toBeGreaterThanOrEqual(playerDmg - 0.02);
+      expect(aiDmg).toBeGreaterThanOrEqual(0.32); // smoking after ~5 solid bumps
+      expect(aiDmg).toBeLessThan(0.85); // still NOT on fire yet
 
       world.free();
     } finally {

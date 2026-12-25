@@ -2033,9 +2033,9 @@ function animate(now: number): void {
           tickImpactSpeed = c.closingSpeedMs;
           tickImpactPos = c.contactPoint;
         }
-        if (c.closingSpeedMs > 1.8) {
+        if (c.closingSpeedMs > 2.2) {
           // Apply localized impact damage & 3D wing deformation on the FIRST collision pass (before cars are pushed apart!)
-          if (c.involvesPlayer && now - lastCollisionDamageMs > 160) {
+          if (c.involvesPlayer && now - lastCollisionDamageMs > 380) {
             lastCollisionDamageMs = now;
             const pFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pState.quat);
             const toHit = c.contactPoint.clone().sub(pState.pos).normalize();
@@ -2056,7 +2056,7 @@ function animate(now: number): void {
             for (const ai of aiRacers) {
               if (c.carAId === ai.id || c.carBId === ai.id) {
                 const lastAiMs = aiCollisionDamageMs.get(ai.id) ?? 0;
-                if (now - lastAiMs > 160) {
+                if (now - lastAiMs > 380) {
                   aiCollisionDamageMs.set(ai.id, now);
                   const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
                   const toHitAi = c.contactPoint.clone().sub(ai.position).normalize();
@@ -2189,7 +2189,7 @@ function animate(now: number): void {
             );
           }
 
-          if (wallImpactSpeed > 2.8 && now - lastCollisionDamageMs > 180) {
+          if (wallImpactSpeed > 3.2 && now - lastCollisionDamageMs > 380) {
             lastCollisionDamageMs = now;
             const noseIntoBarrier = fwdRebound.x * nx + fwdRebound.z * nz;
             const wallZone: 'front' | 'rear' | 'side' =
