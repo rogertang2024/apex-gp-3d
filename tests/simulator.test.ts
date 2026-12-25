@@ -661,6 +661,17 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       }
       expect(afterClear).toBe(0);
 
+      // Multi-part sculpted F1 crash debris meshes (endplate, aero flap, bodywork shard, suspension strut)
+      for (const name of ['debris-endplate', 'debris-flap', 'debris-shard', 'debris-strut']) {
+        const mesh = scene.getObjectByName(name) as THREE.InstancedMesh;
+        expect(mesh).toBeTruthy();
+        expect(mesh.instanceColor).toBeTruthy();
+      }
+      expect(scene.getObjectByName('carbon-debris')).toBeFalsy();
+      ps.emit(pos, vel, 'debris', 12, ['#e10600', '#facc15', '#1d2129']);
+      ps.update(1 / 60);
+      ps.clear();
+
       // Wing brand texture renders cleanly with transparent canvas & auto-fit text
       const wingTex = createWingBrandTexture('KRONOS RACING');
       expect(wingTex).toBeTruthy();

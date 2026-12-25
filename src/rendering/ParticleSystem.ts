@@ -28,6 +28,87 @@ interface PebbleParticle {
   life: number;
 }
 
+interface DebrisPartState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  avx: number;
+  avy: number;
+  avz: number;
+  scale: number;
+  life: number;
+  partType: number; // 0 = wing endplate, 1 = curved aero flap, 2 = jagged bodywork shard, 3 = suspension strut
+  localIdx: number;
+}
+
+function createWingEndplateGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.15, -0.06);
+  s.lineTo(0.16, -0.075);
+  s.lineTo(0.14, 0.085);
+  s.quadraticCurveTo(0.02, 0.115, -0.10, 0.055);
+  s.lineTo(-0.17, -0.01);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.016,
+    bevelEnabled: true,
+    bevelThickness: 0.003,
+    bevelSize: 0.003,
+    bevelSegments: 1,
+  });
+  geo.center();
+  return geo;
+}
+
+function createAeroFlapGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.20, -0.018);
+  s.quadraticCurveTo(0.0, 0.042, 0.21, 0.006);
+  s.lineTo(0.20, -0.026);
+  s.quadraticCurveTo(0.0, 0.012, -0.19, -0.042);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.095,
+    bevelEnabled: true,
+    bevelThickness: 0.002,
+    bevelSize: 0.002,
+    bevelSegments: 1,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+function createBodyShardGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.13, -0.07);
+  s.lineTo(0.08, -0.09);
+  s.lineTo(0.15, 0.01);
+  s.lineTo(0.04, 0.095);
+  s.lineTo(-0.07, 0.065);
+  s.lineTo(-0.11, 0.005);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.014,
+    bevelEnabled: false,
+  });
+  geo.center();
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+function createSuspensionStrutGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(0.012, 0.016, 0.42, 6);
+  geo.rotateZ(Math.PI / 2);
+  return geo;
+}
+
 export class ParticleSystem {
   private puffs: PuffParticle[] = [];
   private maxPuffs = 360;
@@ -47,10 +128,11 @@ export class ParticleSystem {
   private sparkInst: THREE.InstancedMesh;
   private nextSparkIdx = 0;
 
-  private debris: PebbleParticle[] = [];
-  private maxDebris = 90;
-  private debrisInst: THREE.InstancedMesh;
-  private nextDebrisIdx = 0;
+  private debris: DebrisPartState[] = [];
+  private debrisPerType = 28;
+  private debrisInsts: THREE.InstancedMesh[] = [];
+  private nextDebrisIdx = [0, 0, 0, 0];
+  private tmpColor = new THREE.Color();
 
   private fires: PuffParticle[] = [];
   private maxFires = 180;
@@ -133,25 +215,62 @@ export class ParticleSystem {
     this.sparkInst.instanceMatrix.needsUpdate = true;
     scene.add(this.sparkInst);
 
-    // 4. Flying carbon-fiber aero shards on barricade & car-to-car impacts
-    const debrisGeo = new THREE.BoxGeometry(0.15, 0.016, 0.21);
-    const debrisMat = new THREE.MeshStandardMaterial({
-      color: 0x1e232d,
-      roughness: 0.38,
-      metalness: 0.25,
+    // 4. Multi-part sculpted F1 crash debris (wing endplates, curved aero flaps, jagged bodywork shards, suspension struts)
+    // Base material color MUST stay white (0xffffff) so per-instance car livery colors multiply cleanly.
+    const paintedAeroMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.28,
+      metalness: 0.14,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.16,
     });
-    this.debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, this.maxDebris);
-    this.debrisInst.name = 'carbon-debris';
-    this.debrisInst.frustumCulled = false;
-    for (let i = 0; i < this.maxDebris; i++) {
-      this.debris.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, scale: 0, life: 0 });
-      this.dummy.position.set(0, -999, 0);
-      this.dummy.scale.setScalar(0.001);
-      this.dummy.updateMatrix();
-      this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+    const carbonStrutMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.52,
+      metalness: 0.22,
+    });
+    const debrisDefs: Array<{ name: string; geo: THREE.BufferGeometry; mat: THREE.Material }> = [
+      { name: 'debris-endplate', geo: createWingEndplateGeometry(), mat: paintedAeroMat },
+      { name: 'debris-flap', geo: createAeroFlapGeometry(), mat: paintedAeroMat },
+      { name: 'debris-shard', geo: createBodyShardGeometry(), mat: paintedAeroMat },
+      { name: 'debris-strut', geo: createSuspensionStrutGeometry(), mat: carbonStrutMat },
+    ];
+    for (let t = 0; t < debrisDefs.length; t++) {
+      const def = debrisDefs[t];
+      const inst = new THREE.InstancedMesh(def.geo, def.mat, this.debrisPerType);
+      inst.name = def.name;
+      inst.frustumCulled = false;
+      this.tmpColor.set(t === 3 ? 0x262b35 : 0xdc2626);
+      for (let i = 0; i < this.debrisPerType; i++) {
+        this.debris.push({
+          x: 0,
+          y: -999,
+          z: 0,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          rx: 0,
+          ry: 0,
+          rz: 0,
+          avx: 0,
+          avy: 0,
+          avz: 0,
+          scale: 0,
+          life: 0,
+          partType: t,
+          localIdx: i,
+        });
+        this.dummy.position.set(0, -999, 0);
+        this.dummy.scale.setScalar(0.001);
+        this.dummy.updateMatrix();
+        inst.setMatrixAt(i, this.dummy.matrix);
+        inst.setColorAt(i, this.tmpColor);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      this.debrisInsts.push(inst);
+      scene.add(inst);
     }
-    this.debrisInst.instanceMatrix.needsUpdate = true;
-    scene.add(this.debrisInst);
 
     // 5. Additive engine-fire flames (glowing yellow -> orange -> red) when car integrity drops under 15%
     this.firePositions = new Float32Array(this.maxFires * 3);
@@ -184,7 +303,8 @@ export class ParticleSystem {
     pos: THREE.Vector3,
     vel: THREE.Vector3,
     kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke' | 'fire',
-    count = 2
+    count = 2,
+    palette?: (string | number)[]
   ): void {
     if (kind === 'fire') {
       for (let i = 0; i < count; i++) {
@@ -208,20 +328,41 @@ export class ParticleSystem {
       return;
     }
     if (kind === 'debris') {
+      const colors =
+        palette && palette.length > 0 ? palette : ['#d1d5db', '#9ca3af', '#242933'];
       for (let i = 0; i < count; i++) {
-        const idx = this.nextDebrisIdx;
-        this.nextDebrisIdx = (this.nextDebrisIdx + 1) % this.maxDebris;
-        const db = this.debris[idx];
-        db.x = pos.x + (Math.random() - 0.5) * 0.75;
-        db.y = Math.max(0.12, pos.y + 0.1 + Math.random() * 0.3);
-        db.z = pos.z + (Math.random() - 0.5) * 0.75;
-        db.vx = vel.x * 0.32 + (Math.random() - 0.5) * 7.5;
-        db.vy = 2.2 + Math.random() * 4.5;
-        db.vz = vel.z * 0.32 + (Math.random() - 0.5) * 7.5;
+        // Weighted mix: mostly painted wing/body parts & occasional carbon wishbone strut
+        const r = Math.random();
+        const partType = r < 0.24 ? 0 : r < 0.50 ? 1 : r < 0.80 ? 2 : 3;
+        const localIdx = this.nextDebrisIdx[partType];
+        this.nextDebrisIdx[partType] = (localIdx + 1) % this.debrisPerType;
+        const db = this.debris[partType * this.debrisPerType + localIdx];
+        db.x = pos.x + (Math.random() - 0.5) * 0.72;
+        db.y = Math.max(0.14, pos.y + 0.12 + Math.random() * 0.30);
+        db.z = pos.z + (Math.random() - 0.5) * 0.72;
+        db.vx = vel.x * 0.32 + (Math.random() - 0.5) * 7.8;
+        db.vy = 2.4 + Math.random() * 4.8;
+        db.vz = vel.z * 0.32 + (Math.random() - 0.5) * 7.8;
         db.rx = Math.random() * Math.PI * 2;
         db.ry = Math.random() * Math.PI * 2;
-        db.scale = 0.65 + Math.random() * 0.95;
-        db.life = 1.15 + Math.random() * 0.65;
+        db.rz = Math.random() * Math.PI * 2;
+        db.avx = (Math.random() - 0.5) * 18.0;
+        db.avy = (Math.random() - 0.5) * 16.0;
+        db.avz = (Math.random() - 0.5) * 18.0;
+        db.scale = 0.68 + Math.random() * 0.62;
+        db.life = 1.25 + Math.random() * 0.75;
+
+        const inst = this.debrisInsts[partType];
+        if (partType === 3) {
+          // Carbon/titanium suspension wishbone rod
+          this.tmpColor.set(Math.random() < 0.3 ? 0x525866 : 0x22262f);
+        } else {
+          // Painted livery panels & occasional dark carbon backing shard
+          const picked = colors[Math.floor(Math.random() * colors.length)];
+          this.tmpColor.set(picked);
+        }
+        inst.setColorAt(localIdx, this.tmpColor);
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       }
       return;
     }
@@ -379,23 +520,27 @@ export class ParticleSystem {
       this.sparkInst.instanceMatrix.needsUpdate = true;
     }
 
-    let debrisDirty = false;
-    for (let i = 0; i < this.maxDebris; i++) {
+    const debrisDirty = [false, false, false, false];
+    for (let i = 0; i < this.debris.length; i++) {
       const db = this.debris[i];
       if (db.life > 0) {
-        debrisDirty = true;
+        debrisDirty[db.partType] = true;
         db.life -= dt;
         db.x += db.vx * dt;
         db.y += db.vy * dt;
         db.z += db.vz * dt;
         db.vy -= 13.5 * dt;
-        db.rx += 11.0 * dt;
-        db.ry += 9.5 * dt;
-        if (db.y < 0.03 && db.vy < 0) {
-          db.y = 0.03;
-          db.vy *= -0.38;
-          db.vx *= 0.72;
-          db.vz *= 0.72;
+        db.rx += db.avx * dt;
+        db.ry += db.avy * dt;
+        db.rz += db.avz * dt;
+        if (db.y < 0.035 && db.vy < 0) {
+          db.y = 0.035;
+          db.vy *= -0.36;
+          db.vx *= 0.70;
+          db.vz *= 0.70;
+          db.avx *= 0.62;
+          db.avy *= 0.62;
+          db.avz *= 0.62;
         }
         if (db.life <= 0) {
           db.life = 0;
@@ -403,15 +548,17 @@ export class ParticleSystem {
           this.dummy.scale.setScalar(0.001);
         } else {
           this.dummy.position.set(db.x, db.y, db.z);
-          this.dummy.rotation.set(db.rx, db.ry, db.rx * 0.6);
+          this.dummy.rotation.set(db.rx, db.ry, db.rz);
           this.dummy.scale.setScalar(db.scale);
         }
         this.dummy.updateMatrix();
-        this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+        this.debrisInsts[db.partType].setMatrixAt(db.localIdx, this.dummy.matrix);
       }
     }
-    if (debrisDirty) {
-      this.debrisInst.instanceMatrix.needsUpdate = true;
+    for (let t = 0; t < this.debrisInsts.length; t++) {
+      if (debrisDirty[t]) {
+        this.debrisInsts[t].instanceMatrix.needsUpdate = true;
+      }
     }
 
     let fireDirty = false;
@@ -469,14 +616,17 @@ export class ParticleSystem {
     }
     this.sparkInst.instanceMatrix.needsUpdate = true;
 
-    for (let i = 0; i < this.maxDebris; i++) {
-      this.debris[i].life = 0;
+    for (let i = 0; i < this.debris.length; i++) {
+      const db = this.debris[i];
+      db.life = 0;
       this.dummy.position.set(0, -999, 0);
       this.dummy.scale.setScalar(0.001);
       this.dummy.updateMatrix();
-      this.debrisInst.setMatrixAt(i, this.dummy.matrix);
+      this.debrisInsts[db.partType].setMatrixAt(db.localIdx, this.dummy.matrix);
     }
-    this.debrisInst.instanceMatrix.needsUpdate = true;
+    for (let t = 0; t < this.debrisInsts.length; t++) {
+      this.debrisInsts[t].instanceMatrix.needsUpdate = true;
+    }
 
     for (let i = 0; i < this.maxFires; i++) {
       this.fires[i].life = 0;

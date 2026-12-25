@@ -426,7 +426,10 @@ function buildWorldForCircuit(circuitId: string): void {
     'tire-marks',
     'gravel-pebbles',
     'floor-sparks',
-    'carbon-debris',
+    'debris-endplate',
+    'debris-flap',
+    'debris-shard',
+    'debris-strut',
     'engine-fire',
   ]);
   for (let i = scene.children.length - 1; i >= 0; i--) {
@@ -2252,7 +2255,19 @@ function animate(now: number): void {
       particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.2, 0), 'spark', sparkCount);
       if (tickImpactSpeed > 3.2) {
         const shardCount = Math.min(10, 2 + Math.floor(tickImpactSpeed * 0.32));
-        particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.8, 0), 'debris', shardCount);
+        particleSystem.emit(
+          tickImpactPos,
+          new THREE.Vector3(0, 2.8, 0),
+          'debris',
+          shardCount,
+          [
+            currentCustomization.primaryColor,
+            currentCustomization.secondaryColor,
+            currentCustomization.frontWingColor,
+            currentCustomization.rearWingColor,
+            '#222730',
+          ]
+        );
       }
     }
 
