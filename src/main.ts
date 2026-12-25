@@ -2049,7 +2049,7 @@ function animate(now: number): void {
               showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN!', 'amber', 2600);
             }
           }
-          // Apply 3D wing & bodywork damage to any hit AI car as well!
+          // Apply full equal wing & bodywork damage to any hit AI car as well
           if (netSession.role !== 'client') {
             for (const ai of aiRacers) {
               if (c.carAId === ai.id || c.carBId === ai.id) {
@@ -2077,6 +2077,10 @@ function animate(now: number): void {
           if (!st.pos.equals(ai.position)) {
             const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
             const newSpeed = Math.max(0, st.vel.x * aiFwd.x + st.vel.z * aiFwd.z);
+            const aiSurf = circuit.querySurface(st.pos.x, st.pos.z, ai.progressIdx);
+            if (aiSurf.dist >= BARRIER_OFFSET - 1.35 && ai.speedMs > 6.0) {
+              ai.applyImpactDamage(ai.speedMs * 0.45, 'side');
+            }
             ai.applyCollisionState(st.pos, newSpeed);
           }
         }

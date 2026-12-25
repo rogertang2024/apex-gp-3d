@@ -796,6 +796,16 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
         expect(aiRacers[i].speedMs).toBeGreaterThan(25);
         expect(Math.abs(aiRacers[i].lateralOffset - initialLats[i])).toBeLessThan(0.05);
       }
+
+      // Rear-ending an AI car deals equal-or-greater total weighted damage than the player's nose takes
+      const pVeh = new RapierVehicle(world, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
+      const aiTarget = aiRacers[0];
+      pVeh.applyImpactDamage(18, 'front');
+      aiTarget.applyImpactDamage(18, 'rear');
+      const playerDmg = (100 - pVeh.getIntegrityPct()) / 100;
+      const aiDmg = aiTarget.frontDamage * 0.42 + aiTarget.rearDamage * 0.26 + aiTarget.bodyDamage * 0.32;
+      expect(aiDmg).toBeGreaterThanOrEqual(playerDmg - 0.01);
+
       world.free();
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;

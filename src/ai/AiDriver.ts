@@ -153,17 +153,18 @@ export function createAiRacers(
         if (closingSpeedMs <= 2.4) return;
         const sev = THREE.MathUtils.clamp((closingSpeedMs - 2.4) / 34.0, 0.03, 0.58);
         if (zone === 'front') {
-          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 1.15, 0, 1);
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.60, 0, 1);
-          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.30, 0, 1);
+          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 1.18, 0, 1);
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.62, 0, 1);
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.32, 0, 1);
         } else if (zone === 'rear') {
-          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 1.15, 0, 1);
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.60, 0, 1);
-          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.25, 0, 1);
-        } else {
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.92, 0, 1);
+          // Match front-hit weighted integrity loss so rear-ending an AI damages it as much as the player's nose
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 1.28, 0, 1);
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.80, 0, 1);
           this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.48, 0, 1);
-          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.45, 0, 1);
+        } else {
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.95, 0, 1);
+          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.52, 0, 1);
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.48, 0, 1);
         }
         this.visuals.setDamageState(this.frontDamage, this.rearDamage, this.bodyDamage);
       },
