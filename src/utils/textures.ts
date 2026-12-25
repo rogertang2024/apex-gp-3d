@@ -1501,32 +1501,31 @@ export function createWingBrandTexture(text = 'APEX GP'): THREE.CanvasTexture {
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#11151d';
-  ctx.fillRect(0, 0, w, h);
+  ctx.clearRect(0, 0, w, h);
 
-  // Subtle carbon weave diagonal ticks
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-  ctx.lineWidth = 2;
-  for (let x = -h; x < w + h; x += 12) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x + h, h);
-    ctx.stroke();
+  const label = (text || 'APEX GP').toUpperCase().trim().slice(0, 18);
+  const maxTextW = w - 96;
+  let fontSize = 54;
+  ctx.font = `italic 900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+  while (fontSize > 22 && ctx.measureText(label).width > maxTextW) {
+    fontSize -= 2;
+    ctx.font = `italic 900 ${fontSize}px "Arial Black", Impact, sans-serif`;
   }
 
-  // Top & bottom thin accent pinstripes
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(0, 4, w, 4);
-  ctx.fillRect(0, h - 8, w, 4);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'italic 900 58px "Arial Black", Impact, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText((text || 'APEX GP').toUpperCase().slice(0, 14), w * 0.5, h * 0.54);
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  ctx.strokeStyle = 'rgba(10, 14, 22, 0.85)';
+  ctx.lineWidth = 7;
+  ctx.strokeText(label, w * 0.5, h * 0.52, maxTextW);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(label, w * 0.5, h * 0.52, maxTextW);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = 8;
   return tex;
 }

@@ -15,20 +15,6 @@ interface PuffParticle {
   b: number;
 }
 
-interface FireParticle {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  baseScale: number;
-  seed: number;
-  layer: number; // 0 = white-hot core, 1 = whipping flame tongue, 2 = flying glowing ember
-}
-
 interface PebbleParticle {
   x: number;
   y: number;
@@ -66,18 +52,13 @@ export class ParticleSystem {
   private debrisInst: THREE.InstancedMesh;
   private nextDebrisIdx = 0;
 
-  private fires: FireParticle[] = [];
-  private maxFires = 280;
+  private fires: PuffParticle[] = [];
+  private maxFires = 180;
   private firePositions: Float32Array;
-  private fireScales: Float32Array;
-  private fireLives: Float32Array;
-  private fireSeeds: Float32Array;
+  private fireColors: Float32Array;
   private fireGeo: THREE.BufferGeometry;
-  private fireMat: THREE.ShaderMaterial;
   private firePoints: THREE.Points;
   private nextFireIdx = 0;
-  private elapsedTime = 0;
-  private drawSize = new THREE.Vector2();
 
   private dummy = new THREE.Object3D();
 
@@ -172,139 +153,30 @@ export class ParticleSystem {
     this.debrisInst.instanceMatrix.needsUpdate = true;
     scene.add(this.debrisInst);
 
-    // 5. Realistic multi-layered turbulent flames & flying embers when car integrity drops under 15%
+    // 5. Additive engine-fire flames (glowing yellow -> orange -> red) when car integrity drops under 15%
     this.firePositions = new Float32Array(this.maxFires * 3);
-    this.fireScales = new Float32Array(this.maxFires);
-    this.fireLives = new Float32Array(this.maxFires);
-    this.fireSeeds = new Float32Array(this.maxFires);
+    this.fireColors = new Float32Array(this.maxFires * 3);
     for (let i = 0; i < this.maxFires; i++) {
       this.firePositions[i * 3 + 1] = -999;
-      this.fires.push({
-        x: 0,
-        y: -999,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        life: 0,
-        maxLife: 0.3,
-        baseScale: 0.8,
-        seed: 0.5,
-        layer: 1,
-      });
+      this.fires.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.4, r: 1, g: 0.6, b: 0.1 });
     }
     this.fireGeo = new THREE.BufferGeometry();
     this.fireGeo.setAttribute('position', new THREE.BufferAttribute(this.firePositions, 3));
-    this.fireGeo.setAttribute('aScale', new THREE.BufferAttribute(this.fireScales, 1));
-    this.fireGeo.setAttribute('aLife', new THREE.BufferAttribute(this.fireLives, 1));
-    this.fireGeo.setAttribute('aSeed', new THREE.BufferAttribute(this.fireSeeds, 1));
-    this.fireMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uViewportHeight: { value: 1080 },
-      },
-      vertexShader: `
-        attribute float aScale;
-        attribute float aLife;
-        attribute float aSeed;
-        uniform float uViewportHeight;
-        varying float vLife;
-        varying float vSeed;
-        void main() {
-          vLife = aLife;
-          vSeed = aSeed;
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aLife > 0.001
-            ? clamp((0.5 * uViewportHeight * projectionMatrix[1][1] * aScale) / max(0.15, -mvPos.z), 0.0, 340.0)
-            : 0.0;
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        varying float vLife;
-        varying float vSeed;
-
-        float hash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-
-        float vnoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float a = hash21(i);
-          float b = hash21(i + vec2(1.0, 0.0));
-          float c = hash21(i + vec2(0.0, 1.0));
-          float d = hash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float amp = 0.5;
-          for (int i = 0; i < 3; i++) {
-            v += amp * vnoise(p);
-            p = p * 2.03 + vec2(1.7, 9.2);
-            amp *= 0.5;
-          }
-          return v;
-        }
-
-        void main() {
-          if (vLife <= 0.001) discard;
-
-          if (vSeed >= 2.0) {
-            vec2 d = (gl_PointCoord - 0.5) * 2.0;
-            float r = length(vec2(d.x * 1.4, d.y * 0.85));
-            float flicker = 0.65 + 0.35 * sin(uTime * 44.0 + vSeed * 37.0);
-            float core = smoothstep(0.45, 0.0, r);
-            float halo = smoothstep(1.0, 0.0, r) * 0.55;
-            float alpha = clamp((core + halo) * vLife * flicker, 0.0, 1.0);
-            if (alpha < 0.02) discard;
-            vec3 emberCol = mix(vec3(2.1, 0.65, 0.08), vec3(2.8, 1.35, 0.22), core);
-            gl_FragColor = vec4(emberCol, alpha);
-            return;
-          }
-
-          float y = 1.0 - gl_PointCoord.y;
-          float x = (gl_PointCoord.x - 0.5) * 2.0;
-          vec2 q = vec2(
-            x * 1.85 + sin(y * 5.2 + vSeed * 6.283) * 0.25,
-            y * 2.5 - uTime * 6.4 - vSeed * 17.3
-          );
-          float sway = (fbm(q) - 0.5) * (0.35 + y * 1.05);
-          float halfWidth = mix(0.60, 0.06, pow(y, 0.76)) * mix(0.48, 1.0, vLife);
-          float radial = abs(x + sway) / max(0.05, halfWidth);
-          float turb = fbm(q * 1.7 + vec2(2.3, -uTime * 3.8)) * 0.65
-            + fbm(q * 3.4 - vec2(1.4, uTime * 7.1)) * 0.35;
-          float baseMask = smoothstep(0.0, 0.16, y);
-          float tipMask = 1.0 - smoothstep(0.36 + turb * 0.52, 0.98, y);
-          float isCore = step(vSeed, 0.5);
-          float heat = clamp((1.0 - radial * 0.86) * baseMask * tipMask * (0.58 + turb * 0.86), 0.0, 1.4)
-            * smoothstep(0.0, 0.20, vLife) * (1.0 + isCore * 0.28);
-          if (heat < 0.09) discard;
-
-          vec3 col = mix(vec3(0.48, 0.05, 0.01), vec3(1.55, 0.34, 0.03), smoothstep(0.09, 0.42, heat));
-          col = mix(col, vec3(2.25, 1.28, 0.18), smoothstep(0.42, 0.78, heat));
-          col = mix(col, vec3(2.85, 2.55, 1.85), smoothstep(0.78, 1.12, heat));
-          float alpha = clamp(smoothstep(0.09, 0.34, heat) * mix(0.88, 0.96, isCore), 0.0, 0.96);
-          gl_FragColor = vec4(col, alpha);
-        }
-      `,
+    this.fireGeo.setAttribute('color', new THREE.BufferAttribute(this.fireColors, 3));
+    const fireMat = new THREE.PointsMaterial({
+      size: 1.45,
+      map: createSoftPuffTexture(),
+      vertexColors: true,
       transparent: true,
+      opacity: 0.92,
+      alphaTest: 0.01,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      sizeAttenuation: true,
     });
-    this.firePoints = new THREE.Points(this.fireGeo, this.fireMat);
+    this.firePoints = new THREE.Points(this.fireGeo, fireMat);
     this.firePoints.name = 'engine-fire';
     this.firePoints.frustumCulled = false;
-    this.firePoints.onBeforeRender = (renderer) => {
-      renderer.getDrawingBufferSize(this.drawSize);
-      this.fireMat.uniforms.uViewportHeight.value = Math.max(1, this.drawSize.y);
-    };
     scene.add(this.firePoints);
   }
 
@@ -319,43 +191,19 @@ export class ParticleSystem {
         const idx = this.nextFireIdx;
         this.nextFireIdx = (this.nextFireIdx + 1) % this.maxFires;
         const f = this.fires[idx];
-        const layer = i === 0 ? 0 : Math.random() < 0.22 ? 2 : 1;
-        f.layer = layer;
-        if (layer === 0) {
-          // Hot anchored core locked tightly to the damaged surface
-          f.x = pos.x + (Math.random() - 0.5) * 0.44;
-          f.y = pos.y + 0.02 + Math.random() * 0.07;
-          f.z = pos.z + (Math.random() - 0.5) * 0.44;
-          f.vx = vel.x * 0.62 + (Math.random() - 0.5) * 0.45;
-          f.vy = 1.0 + Math.random() * 0.9;
-          f.vz = vel.z * 0.62 + (Math.random() - 0.5) * 0.45;
-          f.maxLife = 0.15 + Math.random() * 0.10;
-          f.baseScale = 0.52 + Math.random() * 0.24;
-          f.seed = Math.random() * 0.48;
-        } else if (layer === 1) {
-          // Whipping turbulent flame tongue
-          f.x = pos.x + (Math.random() - 0.5) * 0.68;
-          f.y = pos.y + 0.04 + Math.random() * 0.11;
-          f.z = pos.z + (Math.random() - 0.5) * 0.68;
-          f.vx = vel.x * 0.44 + (Math.random() - 0.5) * 2.3;
-          f.vy = 1.8 + Math.random() * 1.9;
-          f.vz = vel.z * 0.44 + (Math.random() - 0.5) * 2.3;
-          f.maxLife = 0.24 + Math.random() * 0.20;
-          f.baseScale = 0.82 + Math.random() * 0.52;
-          f.seed = 0.52 + Math.random() * 1.4;
-        } else {
-          // Flying glowing ember
-          f.x = pos.x + (Math.random() - 0.5) * 0.60;
-          f.y = pos.y + 0.08 + Math.random() * 0.14;
-          f.z = pos.z + (Math.random() - 0.5) * 0.60;
-          f.vx = vel.x * 0.30 + (Math.random() - 0.5) * 5.6;
-          f.vy = 3.0 + Math.random() * 3.4;
-          f.vz = vel.z * 0.30 + (Math.random() - 0.5) * 5.6;
-          f.maxLife = 0.42 + Math.random() * 0.38;
-          f.baseScale = 0.14 + Math.random() * 0.12;
-          f.seed = 2.1 + Math.random() * 3.0;
-        }
+        f.x = pos.x + (Math.random() - 0.5) * 0.48;
+        f.y = pos.y + 0.08 + Math.random() * 0.20;
+        f.z = pos.z + (Math.random() - 0.5) * 0.56;
+        f.vx = vel.x * 0.28 + (Math.random() - 0.5) * 1.9;
+        f.vy = 1.65 + Math.random() * 2.1;
+        f.vz = vel.z * 0.28 + (Math.random() - 0.5) * 1.9;
+        f.maxLife = 0.24 + Math.random() * 0.22;
         f.life = f.maxLife;
+        // Randomize hot yellow-orange core color
+        const heat = Math.random();
+        f.r = 1.0;
+        f.g = 0.45 + heat * 0.48;
+        f.b = 0.06 + heat * 0.20;
       }
       return;
     }
@@ -566,49 +414,33 @@ export class ParticleSystem {
       this.debrisInst.instanceMatrix.needsUpdate = true;
     }
 
-    this.elapsedTime += dt;
-    this.fireMat.uniforms.uTime.value = this.elapsedTime;
     let fireDirty = false;
     for (let i = 0; i < this.maxFires; i++) {
       const f = this.fires[i];
       if (f.life > 0) {
         fireDirty = true;
         f.life -= dt;
-        const drag = Math.max(0, 1 - dt * (f.layer === 0 ? 1.5 : 2.8));
-        f.vx *= drag;
-        f.vz *= drag;
-        f.vy += (f.layer === 2 ? 1.2 : 3.8) * dt;
-        const curl = f.layer === 2 ? 3.6 : 1.65;
-        f.x += (f.vx + Math.sin(this.elapsedTime * 15.0 + f.seed * 19.0) * curl) * dt;
+        f.x += f.vx * dt;
         f.y += f.vy * dt;
-        f.z += (f.vz + Math.cos(this.elapsedTime * 13.0 + f.seed * 23.0) * curl) * dt;
+        f.z += f.vz * dt;
+        f.vx *= Math.max(0, 1 - dt * 3.0);
+        f.vz *= Math.max(0, 1 - dt * 3.0);
+        f.vy += 1.2 * dt;
 
         const ratio = Math.max(0, f.life / f.maxLife);
-        if (ratio <= 0.001) {
-          f.life = 0;
-          this.firePositions[i * 3 + 1] = -999;
-          this.fireLives[i] = 0;
-          this.fireScales[i] = 0;
-        } else {
-          const env =
-            f.layer === 2
-              ? ratio
-              : Math.pow(Math.sin(Math.min(1, (1 - ratio) * 2.6) * Math.PI * 0.5), 0.5) *
-                Math.pow(ratio, 0.42);
-          this.firePositions[i * 3] = f.x;
-          this.firePositions[i * 3 + 1] = f.y;
-          this.firePositions[i * 3 + 2] = f.z;
-          this.fireScales[i] = f.baseScale * env;
-          this.fireLives[i] = ratio;
-          this.fireSeeds[i] = f.seed;
-        }
+        this.firePositions[i * 3] = f.x;
+        this.firePositions[i * 3 + 1] = f.life > 0 ? f.y : -999;
+        this.firePositions[i * 3 + 2] = f.z;
+
+        // Fade hot white-yellow -> blazing orange -> deep crimson as flame rises
+        this.fireColors[i * 3] = f.r * Math.min(1, ratio * 1.45);
+        this.fireColors[i * 3 + 1] = f.g * ratio * ratio;
+        this.fireColors[i * 3 + 2] = f.b * ratio * ratio * ratio;
       }
     }
     if (fireDirty) {
       this.fireGeo.attributes.position.needsUpdate = true;
-      this.fireGeo.attributes.aScale.needsUpdate = true;
-      this.fireGeo.attributes.aLife.needsUpdate = true;
-      this.fireGeo.attributes.aSeed.needsUpdate = true;
+      this.fireGeo.attributes.color.needsUpdate = true;
     }
   }
 
@@ -649,11 +481,7 @@ export class ParticleSystem {
     for (let i = 0; i < this.maxFires; i++) {
       this.fires[i].life = 0;
       this.firePositions[i * 3 + 1] = -999;
-      this.fireLives[i] = 0;
-      this.fireScales[i] = 0;
     }
     this.fireGeo.attributes.position.needsUpdate = true;
-    this.fireGeo.attributes.aLife.needsUpdate = true;
-    this.fireGeo.attributes.aScale.needsUpdate = true;
   }
 }

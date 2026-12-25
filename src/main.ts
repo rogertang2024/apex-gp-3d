@@ -2458,7 +2458,7 @@ function animate(now: number): void {
       }
       if (localOnFire) {
         const firePos = pickDamageEmitLocalOffset(pFrontDmg, pRearDmg, pBodyDmg).applyQuaternion(pQuat).add(pVec);
-        particleSystem.emit(firePos, velVec, 'fire', 6);
+        particleSystem.emit(firePos, velVec, 'fire', 4);
         if (Math.random() < 0.45) {
           particleSystem.emit(firePos, velVec, 'spark', 1);
         }
@@ -2486,7 +2486,7 @@ function animate(now: number): void {
               const rcFirePos = pickDamageEmitLocalOffset(rc.frontDamage, rc.rearDamage, rc.bodyDamage)
                 .applyQuaternion(rc.quaternion)
                 .add(rc.position);
-              particleSystem.emit(rcFirePos, rcVel, 'fire', 4);
+              particleSystem.emit(rcFirePos, rcVel, 'fire', 3);
             }
           }
         }
@@ -2507,7 +2507,7 @@ function animate(now: number): void {
               const aiFirePos = pickDamageEmitLocalOffset(ai.frontDamage, ai.rearDamage, ai.bodyDamage)
                 .applyQuaternion(ai.quaternion)
                 .add(ai.position);
-              particleSystem.emit(aiFirePos, aiVel, 'fire', 4);
+              particleSystem.emit(aiFirePos, aiVel, 'fire', 3);
             }
           }
         }

@@ -15,6 +15,7 @@ import { RemoteCar } from '../src/multiplayer/RemoteCar';
 import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
 import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
 import { buildFormulaCarMesh } from '../src/vehicles/FormulaCarMesh';
+import { createWingBrandTexture } from '../src/utils/textures';
 import {
   clampAiCountForPlayers,
   generateRoomCode,
@@ -591,7 +592,7 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     }
   });
 
-  it('emits shader-driven fire & smoke in ParticleSystem and tracks RemoteCar front/rear damage zones', () => {
+  it('restores additive PointsMaterial fire in ParticleSystem, auto-fits wing brand texture, and tracks RemoteCar damage zones', () => {
     const prevDoc = (globalThis as { document?: unknown }).document;
     const fakeCtx = new Proxy(
       {
@@ -624,31 +625,71 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       const ps = new ParticleSystem(scene);
       const fireObj = scene.getObjectByName('engine-fire') as THREE.Points;
       expect(fireObj).toBeTruthy();
-      expect((fireObj.material as THREE.ShaderMaterial).isShaderMaterial).toBe(true);
+      const fireMat = fireObj.material as THREE.PointsMaterial;
+      expect(fireMat.isPointsMaterial).toBe(true);
+      expect(fireMat.blending).toBe(THREE.AdditiveBlending);
 
       const pos = new THREE.Vector3(0, 0.4, 1.7);
       const vel = new THREE.Vector3(0, 0, 20);
-      ps.emit(pos, vel, 'fire', 6);
+      ps.emit(pos, vel, 'fire', 4);
       ps.emit(pos, vel, 'damage_smoke', 3);
       ps.update(1 / 60);
 
-      const lifeAttr = fireObj.geometry.getAttribute('aLife') as THREE.BufferAttribute;
-      const scaleAttr = fireObj.geometry.getAttribute('aScale') as THREE.BufferAttribute;
-      const seedAttr = fireObj.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
-      const activeIndices = Array.from(lifeAttr.array as Float32Array).filter((v) => v > 0);
-      expect(activeIndices.length).toBe(6);
-      expect((scaleAttr.array as Float32Array)[0]).toBeGreaterThan(0);
-      expect((seedAttr.array as Float32Array)[0]).toBeLessThan(0.5); // layer 0 hot core
+      const posArr = fireObj.geometry.getAttribute('position').array as Float32Array;
+      const colArr = fireObj.geometry.getAttribute('color').array as Float32Array;
+      let activeCount = 0;
+      for (let i = 0; i < posArr.length / 3; i++) {
+        if (posArr[i * 3 + 1] > -100) activeCount++;
+      }
+      expect(activeCount).toBe(4);
+      expect(colArr[0]).toBeGreaterThan(0.5); // bright additive red channel
 
-      // Advance past maxLife so flames die cleanly and clear resets attributes
+      // Advance past maxLife so flames die cleanly and clear resets positions
       for (let i = 0; i < 60; i++) ps.update(1 / 60);
-      expect(Array.from(lifeAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
+      let remaining = 0;
+      for (let i = 0; i < posArr.length / 3; i++) {
+        if (posArr[i * 3 + 1] > -100) remaining++;
+      }
+      expect(remaining).toBe(0);
 
       ps.emit(pos, vel, 'fire', 4);
       ps.update(1 / 60);
       ps.clear();
-      expect(Array.from(lifeAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
-      expect(Array.from(scaleAttr.array as Float32Array).every((v) => v === 0)).toBe(true);
+      let afterClear = 0;
+      for (let i = 0; i < posArr.length / 3; i++) {
+        if (posArr[i * 3 + 1] > -100) afterClear++;
+      }
+      expect(afterClear).toBe(0);
+
+      // Wing brand texture renders cleanly with transparent canvas & auto-fit text
+      const wingTex = createWingBrandTexture('KRONOS RACING');
+      expect(wingTex).toBeTruthy();
+      expect(wingTex.wrapS).toBe(THREE.ClampToEdgeWrapping);
+      expect(wingTex.wrapT).toBe(THREE.ClampToEdgeWrapping);
+      wingTex.dispose();
+
+      // Car mesh must not have the old floating 0.92x0.22 rear wing plaque
+      const visuals = buildFormulaCarMesh(CAR_CATALOG[0]);
+      let foundFloatingPlaque = false;
+      visuals.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          const geo = (o as THREE.Mesh).geometry;
+          if (geo.type === 'PlaneGeometry') {
+            const p = (geo as THREE.PlaneGeometry).parameters;
+            if (Math.abs(p.width - 0.92) < 0.01 && Math.abs(p.height - 0.22) < 0.01) {
+              foundFloatingPlaque = true;
+            }
+          }
+        }
+      });
+      expect(foundFloatingPlaque).toBe(false);
+
+      // Customizing rearWingColor & teamName updates rear wing cleanly without error
+      visuals.applyCustomization({
+        ...CAR_CATALOG[0].defaultCustomization,
+        teamName: 'KRONOS RACING',
+        rearWingColor: '#ff55aa',
+      });
 
       // RemoteCar unpacks and exposes frontDamage & rearDamage
       const rc = new RemoteCar(

@@ -437,6 +437,81 @@ function attachBodyLiveryShader(
   mat.customProgramCacheKey = () => 'apexgp-body-livery-v8';
 }
 
+interface RearWingShaderUniforms {
+  uWingDecal: { value: THREE.Texture };
+  uFlapBounds: { value: THREE.Vector4 }; // (minX, minY, maxX, maxY) in GLB rest space
+  uFlapHalfSpan: { value: number };      // half lateral Z width in GLB rest space
+}
+
+function attachRearWingDecalShader(
+  mat: THREE.MeshPhysicalMaterial,
+  restMatrix: THREE.Matrix4,
+  uniforms: RearWingShaderUniforms
+): void {
+  const uWingRest = { value: restMatrix.clone() };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWingRest = uWingRest;
+    shader.uniforms.uWingDecal = uniforms.uWingDecal;
+    shader.uniforms.uFlapBounds = uniforms.uFlapBounds;
+    shader.uniforms.uFlapHalfSpan = uniforms.uFlapHalfSpan;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform mat4 uWingRest;
+         varying vec3 vWingRestPos;
+         varying vec3 vWingRestNormal;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vWingRestPos = (uWingRest * vec4(position, 1.0)).xyz;
+         vWingRestNormal = normalize(mat3(uWingRest) * objectNormal);`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform sampler2D uWingDecal;
+         uniform vec4 uFlapBounds;
+         uniform float uFlapHalfSpan;
+         varying vec3 vWingRestPos;
+         varying vec3 vWingRestNormal;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+         vec2 flapMin = uFlapBounds.xy;
+         vec2 flapMax = uFlapBounds.zw;
+         float usableSpan = max(0.18, uFlapHalfSpan * 0.88);
+         vec3 wn = normalize(vWingRestNormal);
+         if (
+           vWingRestPos.x >= flapMin.x - 0.008 &&
+           vWingRestPos.x <= flapMax.x + 0.012 &&
+           vWingRestPos.y >= flapMin.y - 0.006 &&
+           vWingRestPos.y <= flapMax.y + 0.012 &&
+           abs(vWingRestPos.z) <= usableSpan &&
+           abs(wn.z) < 0.45 &&
+           abs(wn.y) > 0.18
+         ) {
+           vec2 chord = max(vec2(0.015), flapMax - flapMin);
+           float chordLen = length(chord);
+           float vWing = clamp(dot(vWingRestPos.xy - flapMin, chord / chordLen) / chordLen, 0.0, 1.0);
+           // Front/top face has wn.y > 0 (left-to-right uses +Z); rear/bottom face has wn.y < 0 (left-to-right uses -Z)
+           float signedZ = wn.y >= 0.0 ? vWingRestPos.z : -vWingRestPos.z;
+           float uWing = (signedZ / usableSpan) * 0.5 + 0.5;
+           if (uWing > 0.01 && uWing < 0.99 && vWing > 0.04 && vWing < 0.96) {
+             vec4 wDecal = texture2D(uWingDecal, vec2(uWing, vWing));
+             diffuseColor.rgb = mix(diffuseColor.rgb, wDecal.rgb, wDecal.a);
+           }
+         }`
+      );
+  };
+  mat.customProgramCacheKey = () => 'apexgp-rear-wing-decal-v1';
+}
+
 function decalStyleToIndex(style: DecalStyle): number {
   switch (style) {
     case 'racing_stripe':
@@ -579,6 +654,14 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
   let currentTeamName = spec.defaultCustomization.teamName || spec.team || 'APEX GP';
   let sideDecalTex = createCarSideDecalTexture(currentTeamName);
   let topDecalTex = createCarTopDecalTexture(currentTeamName);
+  let wingBrandTex = createWingBrandTexture(currentTeamName);
+
+  const wingUniforms: RearWingShaderUniforms = {
+    uWingDecal: { value: wingBrandTex },
+    uFlapBounds: { value: new THREE.Vector4(2.15, 0.82, 2.35, 0.94) },
+    uFlapHalfSpan: { value: 0.45 },
+  };
+  const rearWingMaterials: THREE.MeshPhysicalMaterial[] = [];
 
   const bodyUniforms: BodyShaderUniforms = {
     uPrimary: { value: new THREE.Color(spec.defaultCustomization.primaryColor) },
@@ -814,7 +897,10 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       } else if (matName.includes('endplate')) {
         mesh.material = secondaryWingMat;
       } else {
-        mesh.material = rearWingMat;
+        const rwMat = rearWingMat.clone();
+        attachRearWingDecalShader(rwMat, mesh.matrixWorld, wingUniforms);
+        rearWingMaterials.push(rwMat);
+        mesh.material = rwMat;
       }
     } else if (matName.includes('aerolivery')) {
       floorAeroParts.push({ mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() });
@@ -853,6 +939,62 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       mesh.material = carbonMat;
     }
   });
+
+  // Measure the exact upper rear-wing DRS flap bounds in GLB rest space so the team/car brand
+  // wraps flush onto the painted 3D wing airfoil across all bundled F1 chassis models.
+  {
+    const wingSamples: Array<{ x: number; y: number; z: number }> = [];
+    let maxWingY = -Infinity;
+    const vTmp = new THREE.Vector3();
+    const nTmp = new THREE.Vector3();
+    const nMat = new THREE.Matrix3();
+    for (const part of rearWingParts) {
+      const m = part.mesh;
+      if (Array.isArray(m.material) || !rearWingMaterials.includes(m.material as THREE.MeshPhysicalMaterial)) {
+        continue;
+      }
+      const posAttr = m.geometry.attributes.position;
+      const nrmAttr = m.geometry.attributes.normal;
+      if (!posAttr || !nrmAttr) continue;
+      nMat.getNormalMatrix(m.matrixWorld);
+      for (let i = 0; i < posAttr.count; i++) {
+        vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(m.matrixWorld);
+        nTmp.fromBufferAttribute(nrmAttr, i).applyMatrix3(nMat).normalize();
+        const az = Math.abs(vTmp.z);
+        if (az > 0.06 && az < 0.48 && Math.abs(nTmp.z) < 0.4) {
+          if (vTmp.y > maxWingY) maxWingY = vTmp.y;
+          wingSamples.push({ x: vTmp.x, y: vTmp.y, z: vTmp.z });
+        }
+      }
+    }
+    if (wingSamples.length > 0 && isFinite(maxWingY)) {
+      let maxWingXAtTop = -Infinity;
+      for (const s of wingSamples) {
+        if (s.y > maxWingY - 0.095 && s.x > maxWingXAtTop) {
+          maxWingXAtTop = s.x;
+        }
+      }
+      let flapMinX = Infinity;
+      let flapMinY = Infinity;
+      let flapMaxX = -Infinity;
+      let flapMaxY = -Infinity;
+      let flapHalfSpanZ = 0;
+      for (const s of wingSamples) {
+        if (s.y > maxWingY - 0.095 && s.x > maxWingXAtTop - 0.17) {
+          if (s.x < flapMinX) flapMinX = s.x;
+          if (s.y < flapMinY) flapMinY = s.y;
+          if (s.x > flapMaxX) flapMaxX = s.x;
+          if (s.y > flapMaxY) flapMaxY = s.y;
+          const az = Math.abs(s.z);
+          if (az > flapHalfSpanZ) flapHalfSpanZ = az;
+        }
+      }
+      if (isFinite(flapMinX) && flapHalfSpanZ > 0.18) {
+        wingUniforms.uFlapBounds.value.set(flapMinX, flapMinY, flapMaxX, flapMaxY);
+        wingUniforms.uFlapHalfSpan.value = flapHalfSpanZ;
+      }
+    }
+  }
 
   // Orient chassis from GLB space (-X forward, y=0 tire bottom) to Physics Car space (+Z forward, y=-0.51 ground-effect stance)
   const chassisHolder = new THREE.Group();
@@ -1026,19 +1168,6 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
   noseNumber.position.set(0, 0.01, 1.92);
   root.add(noseNumber);
 
-  // Rear Wing Sponsor Brand Plaque (crisp motorsport branding on rear wing flap)
-  let wingBrandTex = createWingBrandTexture(currentTeamName);
-  const wingBrandMat = new THREE.MeshStandardMaterial({
-    map: wingBrandTex,
-    roughness: 0.34,
-    metalness: 0.15,
-    side: THREE.DoubleSide,
-  });
-  const rearWingBrand = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.22), wingBrandMat);
-  rearWingBrand.position.set(0, 0.49, -2.26);
-  rearWingBrand.rotation.x = -0.14;
-  root.add(rearWingBrand);
-
   const drsFlapDummy = new THREE.Mesh();
 
   function applyCustomization(custom: CarCustomization): void {
@@ -1063,8 +1192,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       wheelBrandTex = nextWheelBrand;
       bodyUniforms.uSideDecal.value = sideDecalTex;
       bodyUniforms.uTopDecal.value = topDecalTex;
-      wingBrandMat.map = wingBrandTex;
-      wingBrandMat.needsUpdate = true;
+      wingUniforms.uWingDecal.value = wingBrandTex;
       wheelBrandMat.map = wheelBrandTex;
       wheelBrandMat.needsUpdate = true;
     }
@@ -1075,6 +1203,9 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
 
     frontWingMat.color.set(custom.frontWingColor);
     rearWingMat.color.set(custom.rearWingColor);
+    for (const rwMat of rearWingMaterials) {
+      rwMat.color.set(custom.rearWingColor);
+    }
     secondaryWingMat.color.set(custom.secondaryColor);
     rimCoverMat.color.set(custom.rimColor);
     helmetMat.color.set(custom.helmetColor);
@@ -1142,9 +1273,6 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       p.mesh.position.set(p.pos.x, p.pos.y - effRear * 0.06, p.pos.z);
       p.mesh.rotation.set(p.rot.x + effRear * 0.32, p.rot.y, p.rot.z + effRear * 0.22);
     }
-    rearWingBrand.visible = effRear < 0.58;
-    rearWingBrand.position.set(0, 0.49 - effRear * 0.085, -2.26);
-    rearWingBrand.rotation.set(-0.14 + effRear * 0.24, -effRear * 0.18, effRear * 0.34);
 
     // Side mirrors bend and snap off
     for (let i = 0; i < mirrorParts.length; i++) {
