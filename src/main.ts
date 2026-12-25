@@ -323,14 +323,12 @@ function refreshPitStopMenuUi(): void {
   $('pit-stat-tires').textContent = `${curTire}% → 100%`;
   $('pit-stat-repair').textContent = `${curInt}% → 100%`;
 
-  const totalSec =
-    (pitChoices.fuel ? 2.0 : 0) +
-    (pitChoices.tires ? 2.5 : 0) +
-    (pitChoices.repair ? 3.0 : 0);
+  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair;
+  const totalSec = anySelected ? 1.0 : 0;
   $('pit-total-time').textContent = `${totalSec.toFixed(1)}s`;
   const confirmBtn = $<HTMLButtonElement>('pit-confirm-btn');
-  confirmBtn.disabled = totalSec <= 0;
-  confirmBtn.textContent = totalSec > 0 ? `Start Pit Service (${totalSec.toFixed(1)}s)` : 'Select a Service';
+  confirmBtn.disabled = !anySelected;
+  confirmBtn.textContent = anySelected ? `Start Pit Service (1.0s)` : 'Select a Service';
 }
 
 function openPitStopMenu(stop: RepairStopZone): void {
@@ -352,17 +350,15 @@ function openPitStopMenu(stop: RepairStopZone): void {
 
 function confirmPitStop(): void {
   if (!activeRepairStop || !pitMenuOpen) return;
-  const totalSec =
-    (pitChoices.fuel ? 2.0 : 0) +
-    (pitChoices.tires ? 2.5 : 0) +
-    (pitChoices.repair ? 3.0 : 0);
-  if (totalSec <= 0) return;
+  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair;
+  if (!anySelected) return;
+  const totalSec = 1.0;
   pitMenuOpen = false;
   pitServiceActive = true;
   repairTimerSec = totalSec;
   repairToastAccum = 0.25;
   $('pitstop-overlay').classList.add('hidden');
-  showBroadcastToast('PIT SERVICE', `SERVICING CAR · ${totalSec.toFixed(1)}s`, 'green', 900);
+  showBroadcastToast('PIT SERVICE', 'SERVICING CAR · 1.0s', 'green', 900);
 }
 
 function cancelPitStop(): void {
@@ -2282,8 +2278,9 @@ function animate(now: number): void {
         wake.downforceMultiplier
       );
 
-      // Update AI opponents in lockstep 60Hz (authoritative on host/offline; synced from host on clients)
-      if (aiRacers.length > 0) {
+      // Update AI opponents in lockstep 60Hz (pause AI during offline pit stops so the field doesn't fly past!)
+      const holdAiForPit = !netSession.isActive && Boolean(activeRepairStop);
+      if (aiRacers.length > 0 && !holdAiForPit) {
         if (netSession.role !== 'client') {
           const btPre = playerVehicle.body.translation();
           const lvPre = playerVehicle.body.linvel();
