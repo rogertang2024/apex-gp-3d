@@ -2182,20 +2182,41 @@ function animate(now: number): void {
       const contacts = resolveCarCollisions([pState, ...aiStates, ...remoteStates], circuit, BARRIER_OFFSET - 1.15);
       if (contacts.length === 0) return;
 
+      const findCarState = (id: string): CollisionCarState | undefined => {
+        if (id === 'player') return pState;
+        return aiStates.find((a) => a.id === id) || remoteStates.find((r) => r.id === id);
+      };
+
       for (const c of contacts) {
-        if (c.involvesPlayer && c.closingSpeedMs > tickImpactSpeed) {
-          tickImpactSpeed = c.closingSpeedMs;
+        const carAObj = findCarState(c.carAId);
+        const carBObj = findCarState(c.carBId);
+        const absSpdA = carAObj ? Math.hypot(carAObj.vel.x, carAObj.vel.z) : 0;
+        const absSpdB = carBObj ? Math.hypot(carBObj.vel.x, carBObj.vel.z) : 0;
+        const maxAbsSpd = Math.max(absSpdA, absSpdB);
+        // Any contact at 200+ km/h (55+ m/s) transmits real shockwave damage even when relative closing speed is small
+        const effectiveImpactSpeed =
+          maxAbsSpd > 38
+            ? Math.max(c.closingSpeedMs, 5.5 + (maxAbsSpd - 38) * 0.16)
+            : c.closingSpeedMs;
+
+        if (c.involvesPlayer && effectiveImpactSpeed > tickImpactSpeed) {
+          tickImpactSpeed = effectiveImpactSpeed;
           tickImpactPos = c.contactPoint;
         }
-        if (c.closingSpeedMs > 2.2) {
-          // Apply localized impact damage & 3D wing deformation on the FIRST collision pass (before cars are pushed apart!)
-          if (c.involvesPlayer && now - lastCollisionDamageMs > 380) {
+        if (effectiveImpactSpeed > 2.2) {
+          // Apply damage to BOTH cars in lockstep with the exact same effectiveImpactSpeed and cooldown!
+          const hitA = c.carAId === 'player' ? playerVehicle : null;
+          const hitB = c.carBId === 'player' ? playerVehicle : null;
+          const involvesP = Boolean(hitA || hitB);
+          const playerCooldownOk = involvesP && now - lastCollisionDamageMs > 380;
+
+          if (playerCooldownOk) {
             lastCollisionDamageMs = now;
             const pFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pState.quat);
             const toHit = c.contactPoint.clone().sub(pState.pos).normalize();
             const fDot = pFwd.x * toHit.x + pFwd.z * toHit.z;
             const zone: 'front' | 'rear' | 'side' = fDot > 0.45 ? 'front' : fDot < -0.45 ? 'rear' : 'side';
-            const res = playerVehicle.applyImpactDamage(c.closingSpeedMs, zone);
+            const res = playerVehicle.applyImpactDamage(effectiveImpactSpeed, zone);
             playerVisuals?.setDamageState(
               playerVehicle.frontWingDamage,
               playerVehicle.rearWingDamage,
@@ -2205,18 +2226,19 @@ function animate(now: number): void {
               showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN!', 'amber', 2600);
             }
           }
-          // Apply damage to any hit AI car regardless of applyToPlayer so high-speed bumps are never swallowed by pass 1
+          // Apply identical effectiveImpactSpeed damage to hit AI cars (always in lockstep when player is involved!)
           if (netSession.role !== 'client') {
             for (const ai of aiRacers) {
               if (c.carAId === ai.id || c.carBId === ai.id) {
                 const lastAiMs = aiCollisionDamageMs.get(ai.id) ?? 0;
-                if (now - lastAiMs > 380) {
+                const shouldHitAi = involvesP ? playerCooldownOk : now - lastAiMs > 380;
+                if (shouldHitAi) {
                   aiCollisionDamageMs.set(ai.id, now);
                   const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
                   const toHitAi = c.contactPoint.clone().sub(ai.position).normalize();
                   const aiDot = aiFwd.x * toHitAi.x + aiFwd.z * toHitAi.z;
                   const aiZone: 'front' | 'rear' | 'side' = aiDot > 0.45 ? 'front' : aiDot < -0.45 ? 'rear' : 'side';
-                  ai.applyImpactDamage(c.closingSpeedMs, aiZone);
+                  ai.applyImpactDamage(effectiveImpactSpeed, aiZone);
                 }
               }
             }
@@ -2343,7 +2365,7 @@ function animate(now: number): void {
             );
           }
 
-          if (wallImpactSpeed > 3.2 && now - lastCollisionDamageMs > 380) {
+          if (wallImpactSpeed > 5.0 && now - lastCollisionDamageMs > 380) {
             lastCollisionDamageMs = now;
             const noseIntoBarrier = fwdRebound.x * nx + fwdRebound.z * nz;
             const wallZone: 'front' | 'rear' | 'side' =

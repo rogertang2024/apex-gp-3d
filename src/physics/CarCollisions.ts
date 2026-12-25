@@ -199,9 +199,9 @@ export function resolveCarCollisions(
             back.pos.z -= tz * pushBackNeeded;
           }
 
-          // Gently shunt front car slightly forward on hard rear impact (never backward!)
-          if (closingFwd > 2) {
-            const frontNudge = Math.min(0.18, closingFwd * 0.004);
+          // Shunt front car visibly forward on rear impact (never backward!)
+          if (closingFwd > 1.5) {
+            const frontNudge = Math.min(0.45, closingFwd * 0.012);
             front.pos.x += tx * frontNudge;
             front.pos.z += tz * frontNudge;
           }
