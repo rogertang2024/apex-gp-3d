@@ -124,7 +124,7 @@ export class ParticleSystem {
   private nextPebbleIdx = 0;
 
   private sparks: PebbleParticle[] = [];
-  private maxSparks = 110;
+  private maxSparks = 220;
   private sparkInst: THREE.InstancedMesh;
   private nextSparkIdx = 0;
 

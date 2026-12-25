@@ -150,8 +150,8 @@ export function createAiRacers(
       rearDamage: 0,
       bodyDamage: 0,
       applyImpactDamage(closingSpeedMs: number, zone: 'front' | 'rear' | 'side') {
-        if (closingSpeedMs <= 2.4) return;
-        const sev = THREE.MathUtils.clamp((closingSpeedMs - 2.4) / 34.0, 0.03, 0.58);
+        if (closingSpeedMs <= 1.8) return;
+        const sev = THREE.MathUtils.clamp((closingSpeedMs - 1.8) / 22.0, 0.08, 0.72);
         if (zone === 'front') {
           this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 1.18, 0, 1);
           this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.62, 0, 1);

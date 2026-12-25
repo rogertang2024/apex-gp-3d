@@ -294,6 +294,7 @@ let wrongDirectionTimer = 0;
 let stuckTimer = 0;
 let lastRaceRank = 99;
 let lastCollisionDamageMs = 0;
+const aiCollisionDamageMs = new Map<string, number>();
 let localOnFireAnnounced = false;
 let activeRepairStop: RepairStopZone | null = null;
 let repairTimerSec = 0;
@@ -414,6 +415,7 @@ function clearRaceObjects(): void {
   lightTimers.forEach((t) => clearTimeout(t));
   lightTimers = [];
   fireLight.intensity = 0;
+  aiCollisionDamageMs.clear();
 }
 
 function buildWorldForCircuit(circuitId: string): void {
@@ -2031,9 +2033,9 @@ function animate(now: number): void {
           tickImpactSpeed = c.closingSpeedMs;
           tickImpactPos = c.contactPoint;
         }
-        if (applyToPlayer && c.closingSpeedMs > 2.4) {
-          // Apply localized impact damage & 3D wing deformation to player car
-          if (c.involvesPlayer && now - lastCollisionDamageMs > 180) {
+        if (c.closingSpeedMs > 1.8) {
+          // Apply localized impact damage & 3D wing deformation on the FIRST collision pass (before cars are pushed apart!)
+          if (c.involvesPlayer && now - lastCollisionDamageMs > 160) {
             lastCollisionDamageMs = now;
             const pFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pState.quat);
             const toHit = c.contactPoint.clone().sub(pState.pos).normalize();
@@ -2049,15 +2051,19 @@ function animate(now: number): void {
               showBroadcastToast('COLLISION DAMAGE', 'AERO WING BROKEN!', 'amber', 2600);
             }
           }
-          // Apply full equal wing & bodywork damage to any hit AI car as well
+          // Apply damage to any hit AI car regardless of applyToPlayer so high-speed bumps are never swallowed by pass 1
           if (netSession.role !== 'client') {
             for (const ai of aiRacers) {
               if (c.carAId === ai.id || c.carBId === ai.id) {
-                const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
-                const toHitAi = c.contactPoint.clone().sub(ai.position).normalize();
-                const aiDot = aiFwd.x * toHitAi.x + aiFwd.z * toHitAi.z;
-                const aiZone: 'front' | 'rear' | 'side' = aiDot > 0.45 ? 'front' : aiDot < -0.45 ? 'rear' : 'side';
-                ai.applyImpactDamage(c.closingSpeedMs, aiZone);
+                const lastAiMs = aiCollisionDamageMs.get(ai.id) ?? 0;
+                if (now - lastAiMs > 160) {
+                  aiCollisionDamageMs.set(ai.id, now);
+                  const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
+                  const toHitAi = c.contactPoint.clone().sub(ai.position).normalize();
+                  const aiDot = aiFwd.x * toHitAi.x + aiFwd.z * toHitAi.z;
+                  const aiZone: 'front' | 'rear' | 'side' = aiDot > 0.45 ? 'front' : aiDot < -0.45 ? 'rear' : 'side';
+                  ai.applyImpactDamage(c.closingSpeedMs, aiZone);
+                }
               }
             }
           }
@@ -2255,9 +2261,15 @@ function animate(now: number): void {
     if (tickImpactPos && tickImpactSpeed > 1.0) {
       soundEngine.playCollision(tickImpactSpeed);
       cameraController.triggerShake(Math.min(0.48, tickImpactSpeed / 22));
-      const sparkCount = Math.min(14, 4 + Math.floor(tickImpactSpeed * 0.45));
-      particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.2, 0), 'spark', sparkCount);
-      if (tickImpactSpeed > 3.2) {
+      const sparkCount = Math.min(34, 12 + Math.floor(tickImpactSpeed * 1.15));
+      particleSystem.emit(tickImpactPos, new THREE.Vector3(0, 2.5, 0), 'spark', sparkCount);
+      particleSystem.emit(
+        tickImpactPos.clone().add(new THREE.Vector3(0, 0.16, 0)),
+        new THREE.Vector3((Math.random() - 0.5) * 4, 3.2, (Math.random() - 0.5) * 4),
+        'spark',
+        Math.min(18, 6 + Math.floor(tickImpactSpeed * 0.6))
+      );
+      if (tickImpactSpeed > 2.6) {
         const shardCount = Math.min(10, 2 + Math.floor(tickImpactSpeed * 0.32));
         particleSystem.emit(
           tickImpactPos,
@@ -2515,18 +2527,18 @@ function animate(now: number): void {
         if (aiTotalDmg >= 0.32 && ai.position.distanceToSquared(pVec) < 22500) {
           const aiSev = THREE.MathUtils.clamp((aiTotalDmg - 0.32) / 0.45, 0, 1);
           const aiOnFire = aiTotalDmg > 0.85;
-          if (Math.random() < 0.5 + aiSev * 0.45) {
+          if (Math.random() < 0.75 + aiSev * 0.25) {
             const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
             const aiVel = aiFwd.multiplyScalar(ai.speedMs);
             const aiSmokePos = pickDamageEmitLocalOffset(ai.frontDamage, ai.rearDamage, ai.bodyDamage)
               .applyQuaternion(ai.quaternion)
               .add(ai.position);
-            particleSystem.emit(aiSmokePos, aiVel, 'damage_smoke', aiOnFire ? 3 : aiSev > 0.5 ? 2 : 1);
+            particleSystem.emit(aiSmokePos, aiVel, 'damage_smoke', aiOnFire ? 4 : aiSev > 0.45 ? 3 : 2);
             if (aiOnFire) {
               const aiFirePos = pickDamageEmitLocalOffset(ai.frontDamage, ai.rearDamage, ai.bodyDamage)
                 .applyQuaternion(ai.quaternion)
                 .add(ai.position);
-              particleSystem.emit(aiFirePos, aiVel, 'fire', 3);
+              particleSystem.emit(aiFirePos, aiVel, 'fire', 4);
             }
           }
         }

@@ -797,7 +797,7 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
         expect(Math.abs(aiRacers[i].lateralOffset - initialLats[i])).toBeLessThan(0.05);
       }
 
-      // Rear-ending an AI car deals equal-or-greater total weighted damage than the player's nose takes
+      // Rear-ending an AI car deals equal-or-greater total weighted damage and puts it into smoke quickly
       const pVeh = new RapierVehicle(world, CAR_CATALOG[0], new THREE.Vector3(0, 0, 0), 0);
       const aiTarget = aiRacers[0];
       pVeh.applyImpactDamage(18, 'front');
@@ -805,6 +805,7 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       const playerDmg = (100 - pVeh.getIntegrityPct()) / 100;
       const aiDmg = aiTarget.frontDamage * 0.42 + aiTarget.rearDamage * 0.26 + aiTarget.bodyDamage * 0.32;
       expect(aiDmg).toBeGreaterThanOrEqual(playerDmg - 0.01);
+      expect(aiDmg).toBeGreaterThanOrEqual(0.32); // smoking threshold reached on a hard bump
 
       world.free();
     } finally {
