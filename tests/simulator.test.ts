@@ -16,6 +16,8 @@ import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
 import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
 import { buildFormulaCarMesh } from '../src/vehicles/FormulaCarMesh';
 import { createWingBrandTexture } from '../src/utils/textures';
+import { createAiRacers } from '../src/ai/AiDriver';
+import { buildCircuit } from '../src/tracks/CircuitBuilder';
 import {
   clampAiCountForPlayers,
   generateRoomCode,
@@ -736,6 +738,65 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       expect(rc.rearDamage).toBeCloseTo(0.2, 1);
       expect(rc.bodyDamage).toBeCloseTo(0.5, 1);
       expect(rc.totalDamage).toBeGreaterThan(0.5);
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('keeps AI racers stable in their starting grid lanes without weaving at race launch', () => {
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const fakeCtx = new Proxy(
+      {
+        createLinearGradient: () => ({ addColorStop: () => undefined }),
+        createRadialGradient: () => ({ addColorStop: () => undefined }),
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        measureText: (t: string) => ({ width: t.length * 10 }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<PropertyKey, unknown>)[prop];
+          return () => undefined;
+        },
+        set() {
+          return true;
+        },
+      }
+    );
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({
+        width: 256,
+        height: 256,
+        getContext: () => fakeCtx,
+      }),
+    };
+
+    try {
+      const scene = new THREE.Scene();
+      const world = new RAPIER.World({ x: 0, y: -9.82, z: 0 });
+      const circuit = buildCircuit(scene, world, CIRCUIT_CATALOG[0]);
+      const aiRacers = createAiRacers(scene, circuit, CAR_CATALOG, 6, 'intermediate');
+      const initialLats = aiRacers.map((a) => a.lateralOffset);
+
+      // Simulate first 3.0 seconds off the line with player closing right behind the pack
+      const playerStart = circuit.points[(circuit.startIdx - 12 + 960) % 960].pos.clone();
+      for (let step = 0; step < 180; step++) {
+        const playerTarget = {
+          position: playerStart,
+          speedMs: 55,
+          lateralOffset: 0,
+          progressIdx: (circuit.startIdx - 12 + 960) % 960,
+        };
+        for (const ai of aiRacers) {
+          ai.update(1 / 60, true, aiRacers, 0, playerTarget);
+        }
+      }
+
+      for (let i = 0; i < aiRacers.length; i++) {
+        expect(aiRacers[i].speedMs).toBeGreaterThan(25);
+        expect(Math.abs(aiRacers[i].lateralOffset - initialLats[i])).toBeLessThan(0.05);
+      }
+      world.free();
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;
     }

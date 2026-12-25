@@ -123,7 +123,12 @@ export function createAiRacers(
 
     const skillJitter = 0.97 + (i % 5) * 0.014;
     let progressFloat = startIdx;
-    let launchDelay = 0.04 + (i % 4) * 0.04;
+    let launchDelay = 0.04 + (i % 4) * 0.035;
+    let raceTime = 0;
+    let lateralVel = 0;
+    let laneChangeCooldown = 0;
+    const gridLane = lateralOffset;
+    const LAUNCH_HOLD_SEC = 3.5;
 
     const racer: AiRacer = {
       id: `ai-${i}`,
@@ -140,7 +145,7 @@ export function createAiRacers(
       position,
       quaternion,
       wheelSpin: 0,
-      mistakeTimer: 5 + Math.random() * 14,
+      mistakeTimer: 10 + Math.random() * 16,
       frontDamage: 0,
       rearDamage: 0,
       bodyDamage: 0,
@@ -175,12 +180,19 @@ export function createAiRacers(
           return;
         }
 
+        raceTime += dt;
+        if (laneChangeCooldown > 0) {
+          laneChangeCooldown = Math.max(0, laneChangeCooldown - dt);
+        }
+
         // Realistic grid reaction stagger before AI drops the clutch
         if (launchDelay > 0) {
           launchDelay = Math.max(0, launchDelay - dt);
           syncAiMeshes(this);
           return;
         }
+
+        const inLaunchPhase = raceTime < LAUNCH_HOLD_SEC;
 
         // Look ahead for corner curvature with realistic high-downforce F1 cornering speeds
         const lookAheadIdx = (Math.floor(progressFloat) + 18) % TRACK_SAMPLES;
@@ -189,20 +201,23 @@ export function createAiRacers(
         const cornerDiffFactor = Math.min(1.08, 0.84 + diffScale * 0.20);
         const wetFactor = 1 - wetness * 0.20;
 
-        // Occasional minor mistake on beginner only (skipped when player is nearby attacking)
+        // Occasional minor mistake on beginner only (never during launch or when player is attacking)
         const playerNear = playerTarget && playerTarget.position.distanceToSquared(this.position) < 400;
-        this.mistakeTimer -= dt;
-        if (this.mistakeTimer <= 0) {
-          this.mistakeTimer = 12 + Math.random() * 18;
-          if (!playerNear) {
-            if (difficulty === 'beginner') {
-              this.targetLateralOffset = THREE.MathUtils.clamp(
-                this.targetLateralOffset + (Math.random() - 0.5) * 4.5,
-                -6.2,
-                6.2
-              );
-            } else {
-              this.targetLateralOffset = (Math.random() - 0.5) * 2.6;
+        if (!inLaunchPhase) {
+          this.mistakeTimer -= dt;
+          if (this.mistakeTimer <= 0) {
+            this.mistakeTimer = 14 + Math.random() * 18;
+            if (!playerNear && laneChangeCooldown <= 0) {
+              if (difficulty === 'beginner') {
+                this.targetLateralOffset = THREE.MathUtils.clamp(
+                  this.targetLateralOffset + (Math.random() - 0.5) * 3.6,
+                  -5.8,
+                  5.8
+                );
+              } else {
+                this.targetLateralOffset = (Math.random() - 0.5) * 2.4;
+              }
+              laneChangeCooldown = 1.4;
             }
           }
         }
@@ -218,11 +233,19 @@ export function createAiRacers(
           cornerCapMs * cornerDiffFactor * wetFactor * (1.0 - this.frontDamage * 0.12) * aiDmgSpeedMult
         );
 
-        // Avoidance + lead-car braking + clean racing room for overtaking cars
+        // Single-threat obstacle avoidance + lead-car braking + clean racing room (zero ping-pong weaving)
         const currPtSample = circuit.points[Math.floor(progressFloat) % TRACK_SAMPLES];
         const currTangent = currPtSample.tangent;
         const currNormal = currPtSample.normal;
-        const considerObstacle = (
+
+        let closestAheadDist = Infinity;
+        let closestAheadLat = 0;
+        let closestAheadSpeed = 0;
+        let hasAheadBlocker = false;
+        let sideClearLeft = true;
+        let sideClearRight = true;
+
+        const scanObstacle = (
           otherPos: THREE.Vector3,
           otherSpeedMs: number,
           otherLat: number,
@@ -234,33 +257,49 @@ export function createAiRacers(
           if (distSq > 484) return; // > 22m away
 
           const longAhead = dx * currTangent.x + dz * currTangent.z;
-          const latSigned = dx * currNormal.x + dz * currNormal.z; // positive = other is to +normal of AI
+          const latSigned = otherLat - this.lateralOffset;
           const latDiff = Math.abs(latSigned);
 
-          // AI catching another car in front: pull out & avoid rear-ending
-          if (longAhead > -2.0 && longAhead < 14 && latDiff < 2.9) {
-            const away = this.lateralOffset >= otherLat ? otherLat + 3.2 : otherLat - 3.2;
-            this.targetLateralOffset = THREE.MathUtils.clamp(away, -6.4, 6.4);
+          // Track cars directly alongside so we never swerve sideways into them
+          if (longAhead > -5.5 && longAhead < 6.0 && latDiff > 0.6 && latDiff < 3.8) {
+            if (latSigned > 0) sideClearRight = false;
+            else sideClearLeft = false;
           }
 
           // Strictly slow down when directly behind another car so AI never drives through it
-          if (longAhead > 0.5 && longAhead < 9.5 && latDiff < 2.25) {
+          if (longAhead > 0.5 && longAhead < 9.5 && latDiff < 2.15) {
             targetSpeed = Math.min(targetSpeed, Math.max(0, otherSpeedMs * 0.92 - 0.8));
           }
 
-          // When the player is closing fast from behind or alongside, hold a clear opposite lane (no weaving/blocking)
-          if (isPlayerCar && longAhead < 5.5 && longAhead > -20) {
-            const playerFaster = otherSpeedMs > this.speedMs + 1.5;
-            const playerAlongside = longAhead > -6.0;
-            if ((playerFaster || playerAlongside) && latDiff < 3.8) {
-              // Move smoothly away from the player's side so there is a wide open passing lane
-              const pushSign = this.lateralOffset >= otherLat ? 1 : -1;
-              let desiredLane = otherLat + pushSign * 3.8;
-              if (Math.abs(desiredLane) > 6.4) {
-                desiredLane = otherLat - pushSign * 3.8;
+          // Pick ONLY the closest car blocking ahead in our lane
+          if (longAhead > 1.2 && longAhead < 14.5 && latDiff < 2.4 && longAhead < closestAheadDist) {
+            closestAheadDist = longAhead;
+            closestAheadLat = otherLat;
+            closestAheadSpeed = otherSpeedMs;
+            hasAheadBlocker = true;
+          }
+
+          // Player overtake courtesy (only after initial grid launch phase & only when genuinely close/faster)
+          if (isPlayerCar && !inLaunchPhase && longAhead < 4.5 && longAhead > -14.0) {
+            const playerFaster = otherSpeedMs > this.speedMs + 2.5;
+            const playerAlongside = longAhead > -5.5;
+            if ((playerFaster || playerAlongside) && latDiff < 3.4) {
+              if (laneChangeCooldown <= 0) {
+                const preferRight = this.lateralOffset >= otherLat;
+                let desiredLane = otherLat + (preferRight ? 3.5 : -3.5);
+                if (Math.abs(desiredLane) > 5.8 || (preferRight ? !sideClearRight : !sideClearLeft)) {
+                  const altLane = otherLat + (preferRight ? -3.5 : 3.5);
+                  if (Math.abs(altLane) <= 5.8 && (preferRight ? sideClearLeft : sideClearRight)) {
+                    desiredLane = altLane;
+                  } else {
+                    desiredLane = this.targetLateralOffset;
+                  }
+                }
+                if (Math.abs(desiredLane - this.targetLateralOffset) > 0.6) {
+                  this.targetLateralOffset = THREE.MathUtils.clamp(desiredLane, -5.8, 5.8);
+                  laneChangeCooldown = 1.1;
+                }
               }
-              this.targetLateralOffset = THREE.MathUtils.clamp(desiredLane, -6.4, 6.4);
-              // Slight lift when being overtaken cleanly side-by-side on beginner only
               if (playerAlongside && difficulty === 'beginner') {
                 targetSpeed = Math.min(targetSpeed, Math.max(18, otherSpeedMs * 0.94));
               }
@@ -270,14 +309,41 @@ export function createAiRacers(
 
         for (const other of allRacers) {
           if (other === this) continue;
-          considerObstacle(other.position, other.speedMs, other.lateralOffset, false);
+          scanObstacle(other.position, other.speedMs, other.lateralOffset, false);
         }
         if (playerTarget) {
-          considerObstacle(playerTarget.position, playerTarget.speedMs, playerTarget.lateralOffset, true);
+          scanObstacle(playerTarget.position, playerTarget.speedMs, playerTarget.lateralOffset, true);
         }
         if (extraTargets) {
           for (const t of extraTargets) {
-            considerObstacle(t.position, t.speedMs, t.lateralOffset, true);
+            scanObstacle(t.position, t.speedMs, t.lateralOffset, true);
+          }
+        }
+
+        if (inLaunchPhase) {
+          // Hold assigned grid column cleanly during the start instead of weaving left-to-right!
+          this.targetLateralOffset = gridLane;
+          // Only nudge slightly around a stalled car directly in front after the first second
+          if (hasAheadBlocker && closestAheadSpeed < this.speedMs - 6.0 && closestAheadDist < 10.0) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0, closestAheadSpeed * 0.92));
+          }
+        } else if (hasAheadBlocker && laneChangeCooldown <= 0 && closestAheadSpeed < targetSpeed - 1.0) {
+          // Choose one clear side once and hold it for the cooldown window (zero flip-flopping)
+          const goRightFirst = this.lateralOffset >= closestAheadLat;
+          let passLane = closestAheadLat + (goRightFirst ? 3.2 : -3.2);
+          const firstClear = goRightFirst ? sideClearRight : sideClearLeft;
+          const secondClear = goRightFirst ? sideClearLeft : sideClearRight;
+          if (Math.abs(passLane) > 5.8 || !firstClear) {
+            const altLane = closestAheadLat + (goRightFirst ? -3.2 : 3.2);
+            if (Math.abs(altLane) <= 5.8 && secondClear) {
+              passLane = altLane;
+            } else {
+              passLane = this.targetLateralOffset;
+            }
+          }
+          if (Math.abs(passLane - this.targetLateralOffset) > 0.6) {
+            this.targetLateralOffset = THREE.MathUtils.clamp(passLane, -5.8, 5.8);
+            laneChangeCooldown = 1.05;
           }
         }
 
@@ -288,7 +354,14 @@ export function createAiRacers(
           ? Math.sin(progressFloat * 0.22 + i * 1.7) * 0.85
           : 0;
         const desiredLat = THREE.MathUtils.clamp(this.targetLateralOffset + aiWeave, -7.2, 7.2);
-        this.lateralOffset += (desiredLat - this.lateralOffset) * Math.min(1, dt * (aiIsOnFire ? 1.8 : aiIsSmoking ? 2.4 : 3.2));
+
+        // Smooth critically-damped lateral motion with capped side-to-side velocity (no jerky crabbing)
+        const maxLatSpeed = inLaunchPhase ? 1.4 : aiIsOnFire ? 2.2 : aiIsSmoking ? 2.5 : 3.0;
+        const latError = desiredLat - this.lateralOffset;
+        const targetLatVel = THREE.MathUtils.clamp(latError * 2.6, -maxLatSpeed, maxLatSpeed);
+        const latAccelRate = inLaunchPhase ? 4.0 : 6.0;
+        lateralVel += (targetLatVel - lateralVel) * Math.min(1, dt * latAccelRate);
+        this.lateralOffset = THREE.MathUtils.clamp(this.lateralOffset + lateralVel * dt, -7.2, 7.2);
 
         const accelScale = (spec.acceleration / 88) * (0.86 + diffScale * 0.24) * aiDmgAccelMult;
         const launchAccel = (this.speedMs < 35 ? 24.0 + (this.speedMs / 35) * 10.0 : 34.0) * accelScale;
@@ -316,11 +389,15 @@ export function createAiRacers(
         interpPos.addScaledVector(currPt.normal, this.lateralOffset);
         interpPos.y += 0.55;
 
-        const targetYaw = Math.atan2(currPt.tangent.x, currPt.tangent.z);
+        // Point the nose naturally into any lane change instead of sliding sideways
+        const headingVec = currPt.tangent
+          .clone()
+          .addScaledVector(currPt.normal, THREE.MathUtils.clamp(lateralVel / Math.max(16, this.speedMs), -0.14, 0.14));
+        const targetYaw = Math.atan2(headingVec.x, headingVec.z);
         const targetQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), targetYaw);
 
         this.position.copy(interpPos);
-        this.quaternion.slerp(targetQuat, Math.min(1, dt * 10));
+        this.quaternion.slerp(targetQuat, Math.min(1, dt * 8));
         this.wheelSpin += (this.speedMs / 0.355) * dt;
       },
       syncKinematicCollider() {
@@ -404,6 +481,8 @@ export function createAiRacers(
         );
         // Keep separated lane target after collision so AI does not immediately steer back into contact
         this.targetLateralOffset = THREE.MathUtils.clamp(this.lateralOffset, -6.8, 6.8);
+        lateralVel = 0;
+        laneChangeCooldown = 0.7;
 
         if (this.body) {
           this.body.setTranslation({ x: this.position.x, y: this.position.y, z: this.position.z }, true);
