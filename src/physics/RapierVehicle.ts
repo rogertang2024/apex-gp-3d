@@ -197,14 +197,16 @@ export class RapierVehicle {
 
     if (zone === 'front') {
       this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 1.18, 0, 1);
-      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.45, 0, 1);
-    } else if (zone === 'rear') {
-      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 1.12, 0, 1);
-      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.45, 0, 1);
-    } else {
-      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.88, 0, 1);
-      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.38, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.62, 0, 1);
       this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.32, 0, 1);
+    } else if (zone === 'rear') {
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 1.18, 0, 1);
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.62, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.28, 0, 1);
+    } else {
+      this.chassisDamage = THREE.MathUtils.clamp(this.chassisDamage + severity * 0.95, 0, 1);
+      this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.52, 0, 1);
+      this.rearWingDamage = THREE.MathUtils.clamp(this.rearWingDamage + severity * 0.48, 0, 1);
     }
 
     const crossedFrontSnap =

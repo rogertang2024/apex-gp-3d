@@ -21,6 +21,7 @@ export interface FormulaCarVisuals {
   wheels: THREE.Group[];
   wheelRestOffsets: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
   wheelRadii: [number, number, number, number];
+  wheelDamageCamber: [number, number, number, number];
   contactShadow: THREE.Mesh;
   helmetGroup: THREE.Group;
   steeringWheel: THREE.Group;
@@ -209,7 +210,9 @@ interface BodyShaderUniforms {
   uStyle: { value: number };
   uSideDecal: { value: THREE.Texture };
   uTopDecal: { value: THREE.Texture };
-  uDamageScuff: { value: number };
+  uFrontDmg: { value: number };
+  uRearDmg: { value: number };
+  uBodyDmg: { value: number };
 }
 
 function attachBodyLiveryShader(
@@ -225,21 +228,78 @@ function attachBodyLiveryShader(
     shader.uniforms.uStyle = uniforms.uStyle;
     shader.uniforms.uSideDecal = uniforms.uSideDecal;
     shader.uniforms.uTopDecal = uniforms.uTopDecal;
-    shader.uniforms.uDamageScuff = uniforms.uDamageScuff;
+    shader.uniforms.uFrontDmg = uniforms.uFrontDmg;
+    shader.uniforms.uRearDmg = uniforms.uRearDmg;
+    shader.uniforms.uBodyDmg = uniforms.uBodyDmg;
 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
          uniform mat4 uRest;
+         uniform float uFrontDmg;
+         uniform float uRearDmg;
+         uniform float uBodyDmg;
          varying vec3 vRestPos;
-         varying vec3 vRestNormal;`
+         varying vec3 vRestNormal;
+         varying float vDentAmount;
+
+         float computeBodyDentMeters(vec3 restP) {
+           float sideDent = 0.0;
+           if (restP.x > -1.4 && restP.x < 1.9 && restP.y > 0.08) {
+             float dentWave = sin(restP.x * 5.8 + 0.7) * cos(restP.z * 7.4 - 0.4)
+               + 0.5 * sin(restP.x * 13.0 - restP.y * 11.0);
+             float sideMask = smoothstep(0.16, 0.42, abs(restP.z)) + smoothstep(0.45, 0.78, restP.y) * 0.6;
+             sideDent = max(0.0, dentWave * 0.55 + 0.35) * sideMask * uBodyDmg * 0.085;
+           }
+           float noseDent = 0.0;
+           if (restP.x < -1.15) {
+             float noseFrac = clamp((-1.15 - restP.x) / 1.75, 0.0, 1.0);
+             float wrinkle = 0.65 + 0.35 * sin(restP.x * 16.0);
+             noseDent = uFrontDmg * noseFrac * 0.11 * wrinkle;
+           }
+           float tailDent = 0.0;
+           if (restP.x > 0.55) {
+             float tailFrac = clamp((restP.x - 0.55) / 1.65, 0.0, 1.0);
+             float buckle = 0.65 + 0.35 * cos(restP.x * 14.0 + restP.y * 9.0);
+             tailDent = max(uRearDmg, uBodyDmg * 0.65) * tailFrac * 0.075 * buckle;
+           }
+           return sideDent + noseDent + tailDent;
+         }`
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+         vec3 _restPForN = (uRest * vec4(position, 1.0)).xyz;
+         float _dentForN = computeBodyDentMeters(_restPForN);
+         if (_dentForN > 0.001) {
+           objectNormal = normalize(
+             objectNormal +
+             vec3(
+               sin(_restPForN.x * 19.0),
+               cos(_restPForN.y * 23.0),
+               sin(_restPForN.z * 21.0)
+             ) * clamp(_dentForN * 4.2, 0.0, 0.55)
+           );
+         }`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         vRestPos = (uRest * vec4(position, 1.0)).xyz;
-         vRestNormal = normalize(mat3(uRest) * normal);`
+         vec3 restP = (uRest * vec4(position, 1.0)).xyz;
+         float meshScale = max(0.05, length(uRest[0].xyz));
+         float totalDentMeters = computeBodyDentMeters(restP);
+         if (totalDentMeters > 0.001) {
+           transformed -= normalize(normal) * (totalDentMeters / meshScale);
+           if (restP.x < -1.15) {
+             float noseFracW = clamp((-1.15 - restP.x) / 1.75, 0.0, 1.0);
+             transformed.z += (sin(restP.x * 16.0) * 0.035 * uFrontDmg * noseFracW) / meshScale;
+             transformed.y -= (0.028 * uFrontDmg * noseFracW) / meshScale;
+           }
+         }
+         vRestPos = restP;
+         vRestNormal = normalize(mat3(uRest) * objectNormal);
+         vDentAmount = clamp(totalDentMeters * 10.0, 0.0, 1.0);`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -251,9 +311,12 @@ function attachBodyLiveryShader(
          uniform float uStyle;
          uniform sampler2D uSideDecal;
          uniform sampler2D uTopDecal;
-         uniform float uDamageScuff;
+         uniform float uFrontDmg;
+         uniform float uRearDmg;
+         uniform float uBodyDmg;
          varying vec3 vRestPos;
-         varying vec3 vRestNormal;`
+         varying vec3 vRestNormal;
+         varying float vDentAmount;`
       )
       .replace(
         '#include <color_fragment>',
@@ -308,21 +371,60 @@ function attachBodyLiveryShader(
          float louverSlits = smoothstep(0.68, 0.88, sin(vRestPos.x * 78.0)) * louverZone;
          float detailDarken = 1.0 - max(max(seamNose, seamCover) * 0.44, louverSlits * 0.56);
 
-         // Collision paint scrape & exposed raw carbon-fiber scuff marks on nose and outer sidepods
-         if (uDamageScuff > 0.02) {
-           float scrapeWave = sin(vRestPos.x * 34.0 + vRestPos.y * 52.0) * cos(vRestPos.x * 21.0 - vRestPos.z * 41.0);
-           float edgeZone = max(smoothstep(0.42, 0.72, absZ), 1.0 - smoothstep(-2.75, -1.75, vRestPos.x));
-           float scuffMask = smoothstep(0.32, 0.78, scrapeWave * 0.5 + 0.5) * edgeZone * clamp(uDamageScuff * 1.15, 0.0, 0.92);
-           paintCol = mix(paintCol, vec3(0.08, 0.09, 0.11), scuffMask);
+         // High-contrast collision gouges, metallic scratches & thermal soot / fire scorch
+         float totalDmg = clamp(uFrontDmg * 0.42 + uRearDmg * 0.26 + uBodyDmg * 0.32, 0.0, 1.0);
+         float surfDmg = max(
+           uBodyDmg,
+           max(
+             uFrontDmg * (1.0 - smoothstep(-2.8, -0.8, vRestPos.x)),
+             uRearDmg * smoothstep(0.3, 1.9, vRestPos.x)
+           )
+         );
+         if (surfDmg > 0.03) {
+           float streak = sin(vRestPos.y * 88.0 + sin(vRestPos.x * 9.0) * 3.5) * cos(vRestPos.x * 14.0 + vRestPos.z * 26.0);
+           float hitZone = clamp(
+             smoothstep(0.22, 0.58, absZ) +
+             (1.0 - smoothstep(-2.8, -1.1, vRestPos.x)) * 0.9 +
+             smoothstep(0.45, 1.9, vRestPos.x) * 0.7 +
+             vDentAmount * 0.8,
+             0.0,
+             1.0
+           );
+           float gougeMask = smoothstep(0.25, 0.68, streak * 0.5 + 0.5) * hitZone * clamp(surfDmg * 1.25, 0.0, 0.95);
+           paintCol = mix(paintCol, vec3(0.05, 0.055, 0.068), gougeMask);
+
+           // Bright metallic silver/white paint scratches (reads strongly on dark liveries)
+           float silverScratch = smoothstep(0.80, 0.94, abs(sin(vRestPos.y * 135.0 + vRestPos.x * 18.0)))
+             * hitZone * smoothstep(0.10, 0.65, surfDmg);
+           paintCol = mix(paintCol, vec3(0.86, 0.89, 0.94), silverScratch * 0.88);
+         }
+
+         if (totalDmg > 0.28) {
+           float sootZone = smoothstep(-0.15, 0.45, vRestPos.x)
+             * (1.0 - smoothstep(1.55, 2.05, vRestPos.x))
+             * smoothstep(0.22, 0.52, vRestPos.y);
+           float soot = sootZone * smoothstep(0.28, 0.78, totalDmg);
+           paintCol = mix(paintCol, vec3(0.03, 0.03, 0.035), soot * 0.88);
+
+           // Glowing ember burn cracks on engine cover when car is on fire
+           float fireBurn = sootZone * smoothstep(0.82, 0.92, totalDmg)
+             * smoothstep(0.55, 0.88, sin(vRestPos.x * 28.0 + sin(vRestPos.y * 34.0) * 2.0) * 0.5 + 0.5);
+           paintCol = mix(paintCol, vec3(1.8, 0.42, 0.05), fireBurn);
          }
 
          // Sculpted cavity / floor undercut ambient occlusion to eliminate flat plastic look
          float underAO = mix(0.66, 1.0, smoothstep(0.03, 0.29, vRestPos.y));
          float downwardAO = mix(0.78, 1.0, smoothstep(-0.55, 0.15, rn.y));
-         diffuseColor.rgb = paintCol * underAO * downwardAO * detailDarken;`
+         float dentCreaseAO = 1.0 - vDentAmount * 0.32;
+         diffuseColor.rgb = paintCol * underAO * downwardAO * detailDarken * dentCreaseAO;`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+         roughnessFactor = mix(roughnessFactor, 0.90, clamp(vDentAmount * 0.7 + uBodyDmg * 0.55, 0.0, 0.92));`
       );
   };
-  mat.customProgramCacheKey = () => 'apexgp-body-livery-v6';
+  mat.customProgramCacheKey = () => 'apexgp-body-livery-v7';
 }
 
 function decalStyleToIndex(style: DecalStyle): number {
@@ -474,7 +576,9 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     uStyle: { value: decalStyleToIndex(spec.defaultCustomization.decalStyle) },
     uSideDecal: { value: sideDecalTex },
     uTopDecal: { value: topDecalTex },
-    uDamageScuff: { value: 0 },
+    uFrontDmg: { value: 0 },
+    uRearDmg: { value: 0 },
+    uBodyDmg: { value: 0 },
   };
 
   interface RestMeshPose {
@@ -486,6 +590,10 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
   const frontEndplateParts: RestMeshPose[] = [];
   const rearWingParts: RestMeshPose[] = [];
   const rearEndplateParts: RestMeshPose[] = [];
+  const floorAeroParts: RestMeshPose[] = [];
+  const mirrorParts: RestMeshPose[] = [];
+  const cameraParts: RestMeshPose[] = [];
+  const wheelDamageCamber: [number, number, number, number] = [0, 0, 0, 0];
 
   const bodyMaterials: THREE.MeshPhysicalMaterial[] = [];
   const frontWingMat = new THREE.MeshPhysicalMaterial({
@@ -650,6 +758,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     } else if (matName.includes('metal')) {
       mesh.material = metalMat;
     } else if (ancestorName === 'mirrors') {
+      mirrorParts.push({ mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() });
       if (matName.includes('cover') || matName.includes('material_0')) {
         mesh.material = mirrorGlassMat;
       } else if (matName.includes('carbon')) {
@@ -698,6 +807,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
         mesh.material = rearWingMat;
       }
     } else if (matName.includes('aerolivery')) {
+      floorAeroParts.push({ mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() });
       mesh.material = secondaryWingMat;
     } else if (
       matName.includes('bodylivery') ||
@@ -725,6 +835,11 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       mesh.material = bMat;
     } else {
       // Floor, diffuser, halo, cockpit, suspension wishbones, cameras
+      if (ancestorName === 'floor') {
+        floorAeroParts.push({ mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() });
+      } else if (ancestorName === 'cameras') {
+        cameraParts.push({ mesh, pos: mesh.position.clone(), rot: mesh.rotation.clone() });
+      }
       mesh.material = carbonMat;
     }
   });
@@ -978,38 +1093,84 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     const f = THREE.MathUtils.clamp(frontDmg, 0, 1);
     const r = THREE.MathUtils.clamp(rearDmg, 0, 1);
     const b = THREE.MathUtils.clamp(bodyDmg, 0, 1);
-    bodyUniforms.uDamageScuff.value = Math.max(b, f * 0.65, r * 0.5);
+    bodyUniforms.uFrontDmg.value = f;
+    bodyUniforms.uRearDmg.value = r;
+    bodyUniforms.uBodyDmg.value = b;
 
-    // Front wing droop/tilt & progressive endplate detachment on hard front impacts
+    const effFront = Math.max(f, b * 0.48);
+    const effRear = Math.max(r, b * 0.58);
+
+    // Front wing droop/twist & endplate detachment on front/side impacts
+    for (let i = 0; i < frontEndplateParts.length; i++) {
+      const p = frontEndplateParts[i];
+      p.mesh.visible = effFront < 0.36;
+      p.mesh.position.set(p.pos.x, p.pos.y - effFront * 0.08, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + effFront * 0.38, p.rot.y, p.rot.z - effFront * 0.26);
+    }
     for (let i = 0; i < frontWingParts.length; i++) {
       const p = frontWingParts[i];
       const sign = i % 2 === 0 ? 1 : -1;
-      p.mesh.visible = f < 0.92 || i === 0;
-      p.mesh.position.set(p.pos.x, p.pos.y - f * 0.055, p.pos.z);
-      p.mesh.rotation.set(p.rot.x + sign * f * 0.14, p.rot.y + sign * f * 0.07, p.rot.z - f * 0.11);
-    }
-    for (let i = 0; i < frontEndplateParts.length; i++) {
-      const p = frontEndplateParts[i];
-      const snapThreshold = i % 2 === 0 ? 0.48 : 0.76;
-      p.mesh.visible = f < snapThreshold;
-      p.mesh.position.set(p.pos.x, p.pos.y - f * 0.06, p.pos.z);
-      p.mesh.rotation.set(p.rot.x + (i % 2 === 0 ? 1 : -1) * f * 0.22, p.rot.y, p.rot.z - f * 0.15);
+      p.mesh.visible = i === 0 ? effFront < 0.95 : effFront < 0.58;
+      p.mesh.position.set(p.pos.x, p.pos.y - effFront * 0.085, p.pos.z);
+      p.mesh.rotation.set(
+        p.rot.x + sign * effFront * 0.32,
+        p.rot.y + sign * effFront * 0.20,
+        p.rot.z - effFront * 0.22
+      );
     }
 
-    // Rear wing skew & endplate detachment on rear/wall impacts
+    // Rear wing skew, flap loss & endplate detachment (clearly visible from Chase Cam!)
     for (let i = 0; i < rearWingParts.length; i++) {
       const p = rearWingParts[i];
-      p.mesh.position.set(p.pos.x, p.pos.y - r * 0.035, p.pos.z);
-      p.mesh.rotation.set(p.rot.x + r * 0.16, p.rot.y - r * 0.08, p.rot.z + r * 0.09);
+      p.mesh.visible = i === 0 ? true : effRear < 0.68;
+      p.mesh.position.set(p.pos.x, p.pos.y - effRear * 0.085, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + effRear * 0.36, p.rot.y - effRear * 0.22, p.rot.z + effRear * 0.26);
     }
     for (let i = 0; i < rearEndplateParts.length; i++) {
       const p = rearEndplateParts[i];
-      p.mesh.visible = i % 2 === 0 ? r < 0.75 : true;
-      p.mesh.rotation.set(p.rot.x + r * 0.18, p.rot.y, p.rot.z + r * 0.10);
+      p.mesh.visible = effRear < 0.54;
+      p.mesh.position.set(p.pos.x, p.pos.y - effRear * 0.06, p.pos.z);
+      p.mesh.rotation.set(p.rot.x + effRear * 0.32, p.rot.y, p.rot.z + effRear * 0.22);
     }
-    rearWingBrand.visible = r < 0.85;
-    rearWingBrand.position.set(0, 0.49 - r * 0.035, -2.26);
-    rearWingBrand.rotation.set(-0.14 + r * 0.12, 0, r * 0.15);
+    rearWingBrand.visible = effRear < 0.58;
+    rearWingBrand.position.set(0, 0.49 - effRear * 0.085, -2.26);
+    rearWingBrand.rotation.set(-0.14 + effRear * 0.24, -effRear * 0.18, effRear * 0.34);
+
+    // Side mirrors bend and snap off
+    for (let i = 0; i < mirrorParts.length; i++) {
+      const p = mirrorParts[i];
+      p.mesh.visible = i % 2 === 0 ? b < 0.45 : b < 0.72;
+      p.mesh.position.copy(p.pos);
+      p.mesh.rotation.set(p.rot.x + b * 0.45, p.rot.y, p.rot.z - b * 0.35);
+    }
+
+    // T-cam bends crookedly and snaps off on heavy damage
+    for (let i = 0; i < cameraParts.length; i++) {
+      const p = cameraParts[i];
+      p.mesh.visible = b < 0.66;
+      p.mesh.position.copy(p.pos);
+      p.mesh.rotation.set(p.rot.x, p.rot.y, p.rot.z + b * 0.42);
+    }
+
+    // Floor bargeboards buckle and rip off damaged outer strake
+    for (let i = 0; i < floorAeroParts.length; i++) {
+      const p = floorAeroParts[i];
+      p.mesh.visible = i === 0 && floorAeroParts.length > 1 ? b < 0.64 : true;
+      p.mesh.position.set(p.pos.x, p.pos.y - b * 0.045, p.pos.z);
+      p.mesh.rotation.set(
+        p.rot.x + (i % 2 === 0 ? 1 : -1) * b * 0.18,
+        p.rot.y,
+        p.rot.z + b * 0.12
+      );
+    }
+
+    // Bent wheel suspension camber tilt
+    const fCam = effFront > 0.18 ? (effFront - 0.18) * 0.26 : 0;
+    const rCam = effRear > 0.18 ? (effRear - 0.18) * 0.24 : 0;
+    wheelDamageCamber[0] = fCam;
+    wheelDamageCamber[1] = fCam > 0 ? -fCam * 0.85 : 0;
+    wheelDamageCamber[2] = rCam > 0 ? -rCam : 0;
+    wheelDamageCamber[3] = rCam * 0.9;
   }
 
   return {
@@ -1017,6 +1178,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     wheels,
     wheelRestOffsets,
     wheelRadii,
+    wheelDamageCamber,
     contactShadow,
     helmetGroup,
     steeringWheel,
@@ -1087,6 +1249,7 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
   function applyCustomization(custom: CarCustomization): void {
     configureFinish(primaryMat, custom.paintFinish, carbonTex, carbonBump, autoPaintMicro);
     primaryMat.color.set(custom.primaryColor);
+    savedPrimaryColor.set(custom.primaryColor);
     secondaryMat.color.set(custom.secondaryColor);
     frontWingMat.color.set(custom.frontWingColor);
     rearWingMat.color.set(custom.rearWingColor);
@@ -1105,6 +1268,8 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
     new THREE.Vector3(0.84, -0.15, -1.42),
   ];
   const wheelRadii: [number, number, number, number] = [0.35, 0.35, 0.35, 0.35];
+  const wheelDamageCamber: [number, number, number, number] = [0, 0, 0, 0];
+  let savedPrimaryColor = new THREE.Color(spec.defaultCustomization.primaryColor);
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(2.35, 5.45),
     new THREE.MeshBasicMaterial({
@@ -1117,13 +1282,34 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
   contactShadow.rotation.x = -Math.PI / 2;
   const setBrakeGlow = (_heat: number): void => {};
   const setWheelBlur = (_speedKmh: number): void => {};
-  const setDamageState = (frontDmg: number, rearDmg: number, _bodyDmg: number): void => {
-    fw.visible = frontDmg < 0.8;
-    fw.rotation.z = frontDmg * 0.16;
-    drsFlap.rotation.z = rearDmg * 0.15;
+  const setDamageState = (frontDmg: number, rearDmg: number, bodyDmg: number): void => {
+    const f = THREE.MathUtils.clamp(frontDmg, 0, 1);
+    const r = THREE.MathUtils.clamp(rearDmg, 0, 1);
+    const b = THREE.MathUtils.clamp(bodyDmg, 0, 1);
+    const effFront = Math.max(f, b * 0.48);
+    const effRear = Math.max(r, b * 0.58);
+
+    fw.visible = effFront < 0.58;
+    fw.position.set(0, -0.1 - effFront * 0.08, 2.4);
+    fw.rotation.set(effFront * 0.22, effFront * 0.14, effFront * 0.30);
+
+    drsFlap.visible = effRear < 0.85;
+    drsFlap.position.set(0, 0.55 - effRear * 0.08, -2.0);
+    drsFlap.rotation.set(effRear * 0.24, -effRear * 0.18, effRear * 0.32);
+
+    // Darken/scuff body color with damage
+    const scuff = new THREE.Color(0x181a20);
+    primaryMat.color.copy(savedPrimaryColor).lerp(scuff, b * 0.65);
+
+    const fCam = effFront > 0.18 ? (effFront - 0.18) * 0.26 : 0;
+    const rCam = effRear > 0.18 ? (effRear - 0.18) * 0.24 : 0;
+    wheelDamageCamber[0] = fCam;
+    wheelDamageCamber[1] = fCam > 0 ? -fCam * 0.85 : 0;
+    wheelDamageCamber[2] = rCam > 0 ? -rCam : 0;
+    wheelDamageCamber[3] = rCam * 0.9;
   };
   applyCustomization(spec.defaultCustomization);
-  return { root, wheels, wheelRestOffsets, wheelRadii, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState };
+  return { root, wheels, wheelRestOffsets, wheelRadii, wheelDamageCamber, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState };
 }
 
 export function buildFormulaCarMesh(spec: CarSpec): FormulaCarVisuals {

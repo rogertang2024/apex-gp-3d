@@ -2387,8 +2387,9 @@ function animate(now: number): void {
         wPos.y = telemetry.wheelGroundY[i] + wheelRadii[i];
         playerVisuals.wheels[i].position.copy(wPos);
         const steerQ = i < 2 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), telemetry.steerAngle) : new THREE.Quaternion();
+        const camberQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), playerVisuals.wheelDamageCamber[i]);
         const spinQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), telemetry.wheelRotations[i]);
-        playerVisuals.wheels[i].quaternion.copy(pQuat).multiply(steerQ).multiply(spinQ);
+        playerVisuals.wheels[i].quaternion.copy(pQuat).multiply(steerQ).multiply(camberQ).multiply(spinQ);
       }
 
       // Particles (gravel, rain spray, tire smoke, titanium skid-block floor sparks)

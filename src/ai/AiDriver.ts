@@ -149,14 +149,16 @@ export function createAiRacers(
         const sev = THREE.MathUtils.clamp((closingSpeedMs - 2.4) / 34.0, 0.03, 0.58);
         if (zone === 'front') {
           this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 1.15, 0, 1);
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.45, 0, 1);
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.60, 0, 1);
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.30, 0, 1);
         } else if (zone === 'rear') {
-          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 1.10, 0, 1);
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.45, 0, 1);
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 1.15, 0, 1);
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.60, 0, 1);
+          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.25, 0, 1);
         } else {
-          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.85, 0, 1);
-          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.35, 0, 1);
-          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.35, 0, 1);
+          this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.92, 0, 1);
+          this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.48, 0, 1);
+          this.rearDamage = THREE.MathUtils.clamp(this.rearDamage + sev * 0.45, 0, 1);
         }
         this.visuals.setDamageState(this.frontDamage, this.rearDamage, this.bodyDamage);
       },
@@ -443,6 +445,7 @@ function syncAiMeshes(racer: AiRacer): void {
     wPos.y = 0.03 + racer.visuals.wheelRadii[i]; // Flush on asphalt
     racer.visuals.wheels[i].position.copy(wPos);
     const spinQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), racer.wheelSpin);
-    racer.visuals.wheels[i].quaternion.copy(racer.quaternion).multiply(spinQ);
+    const camberQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), racer.visuals.wheelDamageCamber[i]);
+    racer.visuals.wheels[i].quaternion.copy(racer.quaternion).multiply(camberQ).multiply(spinQ);
   }
 }

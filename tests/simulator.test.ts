@@ -12,6 +12,7 @@ import { SpeedWindEffect } from '../src/rendering/SpeedWindEffect';
 import { TireMarkSystem } from '../src/rendering/TireMarkSystem';
 import { evaluateSlipstreamWake } from '../src/physics/AeroWake';
 import { BARRIER_OFFSET, CIRCUIT_CATALOG } from '../src/tracks/CircuitBuilder';
+import { buildFormulaCarMesh } from '../src/vehicles/FormulaCarMesh';
 import {
   clampAiCountForPlayers,
   generateRoomCode,
@@ -510,6 +511,7 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     const hit1 = vehicle.applyImpactDamage(18.5, 'front');
     expect(hit1.addedDmg).toBeGreaterThan(0.3);
     expect(vehicle.frontWingDamage).toBeGreaterThanOrEqual(0.48);
+    expect(vehicle.rearWingDamage).toBeGreaterThan(0);
     expect(hit1.wingBroken).toBe(true);
     const integrityAfterCrash = vehicle.getIntegrityPct();
     expect(integrityAfterCrash).toBeLessThan(80);
@@ -530,5 +532,60 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     expect(vehicle.rearWingDamage).toBe(0);
     expect(vehicle.chassisDamage).toBe(0);
     expect(vehicle.getIntegrityPct()).toBe(100);
+  });
+
+  it('deforms aero parts, tilts wheel camber on heavy damage, and restores on full repair', () => {
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const fakeCtx = new Proxy(
+      {
+        createLinearGradient: () => ({ addColorStop: () => undefined }),
+        createRadialGradient: () => ({ addColorStop: () => undefined }),
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        measureText: (t: string) => ({ width: t.length * 10 }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<PropertyKey, unknown>)[prop];
+          return () => undefined;
+        },
+        set() {
+          return true;
+        },
+      }
+    );
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => ({
+        width: 256,
+        height: 256,
+        getContext: () => fakeCtx,
+      }),
+    };
+
+    try {
+      const visuals = buildFormulaCarMesh(CAR_CATALOG[0]);
+      expect(visuals.wheelDamageCamber).toEqual([0, 0, 0, 0]);
+
+      visuals.setDamageState(0.85, 0.75, 0.80);
+      expect(visuals.wheelDamageCamber.every((c) => Math.abs(c) > 0.05)).toBe(true);
+      expect(visuals.drsFlap.rotation.z).not.toBe(0);
+
+      let hasHiddenPart = false;
+      visuals.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && !o.visible) hasHiddenPart = true;
+      });
+      expect(hasHiddenPart).toBe(true);
+
+      visuals.setDamageState(0, 0, 0);
+      expect(visuals.wheelDamageCamber).toEqual([0, 0, 0, 0]);
+      expect(visuals.drsFlap.rotation.z).toBe(0);
+      let allVisible = true;
+      visuals.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && !o.visible) allVisible = false;
+      });
+      expect(allVisible).toBe(true);
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
   });
 });

@@ -129,7 +129,11 @@ export class RemoteCar {
       v.wheels[i].position.copy(wPos);
       const q = this.quaternion.clone();
       if (i < 2) q.multiply(steerQ); // front wheels steer
-      v.wheels[i].quaternion.copy(q).multiply(spinQ);
+      const camberQ = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 0, 1),
+        v.wheelDamageCamber[i]
+      );
+      v.wheels[i].quaternion.copy(q).multiply(camberQ).multiply(spinQ);
     }
   }
 }
