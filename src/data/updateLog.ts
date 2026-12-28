@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Added a 20-token tow truck penalty when dispatched, and made pit stop servicing mandatory (cannot refuse or skip) for any item at 0% after being towed.',
       'Matched garage showroom lighting and IBL reflection intensity to the race track so car paint, metallic flake, and liveries look equally vibrant in the garage.',
       'Tow truck now actively scans ahead and steers out of the way of AI and multiplayer cars, and real car/truck collision deflection, sparks, and damage remain active while being towed.',
       'Lowered pit stop service prices even further (Fuel 1–6 TOK, Tires 1–6 TOK, Repair 2–8 TOK, DRS/ERS 1–4 TOK) and added an emergency Tow Assistance grant that gives you tokens to cover needed pit services whenever you are towed to a pit stop.',

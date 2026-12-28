@@ -1695,3 +1695,9 @@ kbd {
   border-color: var(--f1-red);
   box-shadow: 0 0 0 1px rgba(225, 6, 0, 0.45), 0 10px 26px rgba(225, 6, 0, 0.18);
 }
+
+.pit-option.locked {
+  border-color: rgba(245, 158, 11, 0.78);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35), 0 8px 20px rgba(245, 158, 11, 0.16);
+  cursor: not-allowed;
+}

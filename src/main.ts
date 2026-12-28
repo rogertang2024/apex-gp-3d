@@ -313,6 +313,7 @@ let localOnFireAnnounced = false;
 let activeRepairStop: RepairStopZone | null = null;
 let pitMenuOpen = false;
 let pitChoices = { fuel: true, tires: true, repair: true, ers: true };
+let towMandatory = { fuel: false, tires: false, repair: false };
 let pitServiceActive = false;
 let repairTimerSec = 0;
 let repairCooldownSec = 0;
@@ -350,26 +351,45 @@ function refreshPitStopMenuUi(): void {
   const tOpt = $('pit-opt-tires');
   const rOpt = $('pit-opt-repair');
   const eOpt = $('pit-opt-ers');
-  fOpt.classList.toggle('selected', pitChoices.fuel);
-  tOpt.classList.toggle('selected', pitChoices.tires);
-  rOpt.classList.toggle('selected', pitChoices.repair);
-  eOpt.classList.toggle('selected', pitChoices.ers);
-
   const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
   const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
   const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
   const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
   const costs = getPitServiceCosts(curFuel, curTire, curInt, curErs);
 
+  // Lock any mandatory 0% services required after a tow rescue
+  if (towMandatory.fuel) pitChoices.fuel = true;
+  if (towMandatory.tires) pitChoices.tires = true;
+  if (towMandatory.repair) pitChoices.repair = true;
+  const hasMandatory = towMandatory.fuel || towMandatory.tires || towMandatory.repair;
+
+  fOpt.classList.toggle('selected', pitChoices.fuel);
+  tOpt.classList.toggle('selected', pitChoices.tires);
+  rOpt.classList.toggle('selected', pitChoices.repair);
+  eOpt.classList.toggle('selected', pitChoices.ers);
+  fOpt.classList.toggle('locked', towMandatory.fuel);
+  tOpt.classList.toggle('locked', towMandatory.tires);
+  rOpt.classList.toggle('locked', towMandatory.repair);
+
   $('pit-stat-fuel').textContent = `${curFuel}% → 100%`;
   $('pit-stat-tires').textContent = `${curTire}% → 100%`;
   $('pit-stat-repair').textContent = `${curInt}% → 100%`;
   $('pit-stat-ers').textContent = `${curErs}% → 100%`;
 
-  $('pit-cost-fuel').textContent = costs.fuel > 0 ? `🪙 ${costs.fuel} TOK` : 'FULL';
-  $('pit-cost-tires').textContent = costs.tires > 0 ? `🪙 ${costs.tires} TOK` : 'FULL';
-  $('pit-cost-repair').textContent = costs.repair > 0 ? `🪙 ${costs.repair} TOK` : 'FULL';
+  $('pit-cost-fuel').textContent = towMandatory.fuel
+    ? `REQUIRED · 🪙 ${costs.fuel} TOK`
+    : costs.fuel > 0 ? `🪙 ${costs.fuel} TOK` : 'FULL';
+  $('pit-cost-tires').textContent = towMandatory.tires
+    ? `REQUIRED · 🪙 ${costs.tires} TOK`
+    : costs.tires > 0 ? `🪙 ${costs.tires} TOK` : 'FULL';
+  $('pit-cost-repair').textContent = towMandatory.repair
+    ? `REQUIRED · 🪙 ${costs.repair} TOK`
+    : costs.repair > 0 ? `🪙 ${costs.repair} TOK` : 'FULL';
   $('pit-cost-ers').textContent = costs.ers > 0 ? `🪙 ${costs.ers} TOK` : 'FULL';
+
+  const cancelBtn = $<HTMLButtonElement>('pit-cancel-btn');
+  cancelBtn.disabled = hasMandatory;
+  cancelBtn.classList.toggle('hidden', hasMandatory);
 
   const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   const totalSec = anySelected ? 1.0 : 0;
@@ -396,7 +416,7 @@ function refreshPitStopMenuUi(): void {
   }
 }
 
-function openPitStopMenu(stop: RepairStopZone): void {
+function openPitStopMenu(stop: RepairStopZone, fromTow = false): void {
   activeRepairStop = stop;
   pitMenuOpen = true;
   pitServiceActive = false;
@@ -404,12 +424,28 @@ function openPitStopMenu(stop: RepairStopZone): void {
   const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
   const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
   const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
+  towMandatory = fromTow
+    ? {
+        fuel: curFuel <= 0,
+        tires: curTire <= 0,
+        repair: curInt <= 0,
+      }
+    : { fuel: false, tires: false, repair: false };
   // Auto-preselect whatever needs attention (or all 4 if everything is at 100% so user can easily inspect/toggle)
   const anyNeeded = curFuel < 95 || curTire < 95 || curInt < 95 || curErs < 95;
   pitChoices = anyNeeded
-    ? { fuel: curFuel < 95, tires: curTire < 95, repair: curInt < 95, ers: curErs < 95 }
+    ? {
+        fuel: towMandatory.fuel || curFuel < 95,
+        tires: towMandatory.tires || curTire < 95,
+        repair: towMandatory.repair || curInt < 95,
+        ers: curErs < 95,
+      }
     : { fuel: true, tires: true, repair: true, ers: true };
-  $('pitstop-kicker').textContent = stop.isMainPit ? 'PIT LANE · START/FINISH PIT STOP' : 'PIT LANE · TRACKSIDE REPAIR STOP';
+  $('pitstop-kicker').textContent = fromTow
+    ? 'TOW RESCUE · MANDATORY SERVICE FOR 0% ITEMS'
+    : stop.isMainPit
+    ? 'PIT LANE · START/FINISH PIT STOP'
+    : 'PIT LANE · TRACKSIDE REPAIR STOP';
   refreshPitStopMenuUi();
   $('pitstop-overlay').classList.remove('hidden');
   inputManager.resetTouch();
@@ -441,6 +477,7 @@ function confirmPitStop(): void {
   const totalSec = 1.0;
   pitMenuOpen = false;
   pitServiceActive = true;
+  towMandatory = { fuel: false, tires: false, repair: false };
   repairTimerSec = totalSec;
   repairToastAccum = 0.25;
   $('pitstop-overlay').classList.add('hidden');
@@ -454,6 +491,10 @@ function confirmPitStop(): void {
 
 function cancelPitStop(): void {
   if (!activeRepairStop) return;
+  if (towMandatory.fuel || towMandatory.tires || towMandatory.repair) {
+    showBroadcastToast('REQUIRED SERVICE', 'MUST RESTORE 0% ITEMS TO 100%', 'amber', 1800);
+    return;
+  }
   const stop = activeRepairStop;
   const qStop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), stop.heading);
   pitMenuOpen = false;
@@ -1698,14 +1739,17 @@ const saveControls = () => {
 
 // Pit Stop Service Menu listeners + keyboard shortcuts
 $('pit-opt-fuel').addEventListener('click', () => {
+  if (towMandatory.fuel) return;
   pitChoices.fuel = !pitChoices.fuel;
   refreshPitStopMenuUi();
 });
 $('pit-opt-tires').addEventListener('click', () => {
+  if (towMandatory.tires) return;
   pitChoices.tires = !pitChoices.tires;
   refreshPitStopMenuUi();
 });
 $('pit-opt-repair').addEventListener('click', () => {
+  if (towMandatory.repair) return;
   pitChoices.repair = !pitChoices.repair;
   refreshPitStopMenuUi();
 });
@@ -1718,12 +1762,15 @@ $('pit-cancel-btn').addEventListener('click', cancelPitStop);
 window.addEventListener('keydown', (e) => {
   if (!pitMenuOpen) return;
   if (e.key === '1') {
+    if (towMandatory.fuel) return;
     pitChoices.fuel = !pitChoices.fuel;
     refreshPitStopMenuUi();
   } else if (e.key === '2') {
+    if (towMandatory.tires) return;
     pitChoices.tires = !pitChoices.tires;
     refreshPitStopMenuUi();
   } else if (e.key === '3') {
+    if (towMandatory.repair) return;
     pitChoices.repair = !pitChoices.repair;
     refreshPitStopMenuUi();
   } else if (e.key === '4') {
@@ -2770,7 +2817,17 @@ function animate(now: number): void {
       towToastAccum = 0.6;
       towReason = playerVehicle.getFuelPct() <= 0 ? 'OUT OF FUEL' : 'BLOWN TIRES';
       towTruck.setVisible(true);
-      showBroadcastToast('TOW TRUCK · 62 MPH', `${towReason} — TOWING TO PIT STOP`, 'amber', 2200);
+      // Charge 20-token tow truck dispatch penalty (clamped at 0 balance so player still gets rescued)
+      const prevBal = StorageManager.getTokens();
+      const paidPenalty = Math.min(20, prevBal);
+      StorageManager.addTokens(-20);
+      updateTokenDisplays();
+      showBroadcastToast(
+        'TOW TRUCK · 62 MPH',
+        `${towReason} · -${paidPenalty} TOK PENALTY`,
+        'amber',
+        2600
+      );
     }
 
     // Drive Tow Truck + rescued car smoothly along the centerline at 100 km/h right into the pit stop bay!
@@ -2905,7 +2962,7 @@ function animate(now: number): void {
           updateTokenDisplays();
           showBroadcastToast('TOW ASSISTANCE', `+${neededTokens} TOK FOR PIT SERVICE`, 'green', 2400);
         }
-        openPitStopMenu(destStop);
+        openPitStopMenu(destStop, true);
       }
     }
 
