@@ -214,8 +214,8 @@ export class RapierVehicle {
     }
     const prevFront = this.frontWingDamage;
     const prevRear = this.rearWingDamage;
-    // Calibrated so ~5 solid bumps trigger smoke (32% dmg) and ~12-14 bumps trigger fire (85% dmg)
-    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18);
+    // Player car is 1.1x harder to damage than baseline (~5-6 solid bumps to smoke, ~14-15 to fire)
+    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18) / 1.1;
 
     if (zone === 'front') {
       this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.85, 0, 1);
@@ -415,9 +415,9 @@ export class RapierVehicle {
     const integrity = this.getIntegrityPct();
     const isSmoking = integrity <= 68 && integrity >= 15;
     const isOnFire = integrity < 15;
-    const smokeFireGripMult = isOnFire ? 0.50 : isSmoking ? 0.72 : 1.0;
-    const smokeFirePowerMult = isOnFire ? 0.55 : isSmoking ? 0.78 : 1.0;
-    const smokeFireBrakeMult = isOnFire ? 0.62 : isSmoking ? 0.80 : 1.0;
+    const smokeFireGripMult = isOnFire ? 0.60 : isSmoking ? 0.80 : 1.0;
+    const smokeFirePowerMult = isOnFire ? 0.62 : isSmoking ? 0.84 : 1.0;
+    const smokeFireBrakeMult = isOnFire ? 0.70 : isSmoking ? 0.86 : 1.0;
 
     const wearFactor = 0.85 + (this.tireWearPct / 100) * 0.15;
     const modeAssist = controls.physicsMode === 'arcade' ? 1.18 : 1.0;
@@ -610,9 +610,9 @@ export class RapierVehicle {
       const yawError = idealYawRate - av.y;
       const yawGain = controls.physicsMode === 'arcade' ? 9000 : 7200;
       const instabilityWobble = isOnFire
-        ? Math.sin(performance.now() * 0.014) * 7600 + 4200
+        ? Math.sin(performance.now() * 0.014) * 4800 + 2400
         : isSmoking
-        ? Math.sin(performance.now() * 0.009) * 3200 + 1400
+        ? Math.sin(performance.now() * 0.009) * 1900 + 800
         : 0;
       const yawTorque = THREE.MathUtils.clamp(yawError * yawGain + instabilityWobble, -26000, 26000);
       this.body.addTorque({ x: 0, y: yawTorque, z: 0 }, true);
