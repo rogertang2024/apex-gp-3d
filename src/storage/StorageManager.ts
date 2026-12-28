@@ -19,6 +19,7 @@ const KEYS = {
   LEADERBOARD: 'apexgp_leaderboard',
   BEST_LAPS: 'apexgp_best_laps',
   CHAMPIONSHIP: 'apexgp_championship',
+  RESOURCES: 'apexgp_resources',
 };
 
 export function getPresetGraphics(quality: GraphicsQuality): GraphicsSettings {
@@ -210,6 +211,22 @@ export const StorageManager = {
   },
   setChampionshipStandings(standings: ChampionshipStanding[]): void {
     localStorage.setItem(KEYS.CHAMPIONSHIP, JSON.stringify(standings));
+  },
+
+  getPersistedResources(): { fuelPct: number; tireWearPct: number } {
+    return readJson<{ fuelPct: number; tireWearPct: number }>(KEYS.RESOURCES, {
+      fuelPct: 100,
+      tireWearPct: 100,
+    });
+  },
+  setPersistedResources(fuelPct: number, tireWearPct: number): void {
+    localStorage.setItem(
+      KEYS.RESOURCES,
+      JSON.stringify({
+        fuelPct: Math.max(0, Math.min(100, Math.round(fuelPct))),
+        tireWearPct: Math.max(0, Math.min(100, Math.round(tireWearPct))),
+      })
+    );
   },
 
   resetAll(): void {

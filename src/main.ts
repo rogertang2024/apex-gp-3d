@@ -630,7 +630,53 @@ function syncMultiplayerLobbyUi(): void {
   }
 }
 
+function persistCurrentResourcesAndReplay(): void {
+  if (playerVehicle) {
+    StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct());
+  }
+  if (replayRecorder.getFrameCount() >= 5) {
+    const spec = getCarSpecById(selectedCarId);
+    replayRecorder.saveCurrentRace({
+      circuitName: circuit?.definition.name || 'Circuit',
+      carName: spec.name,
+      mode: selectedMode,
+      durationSec: raceElapsedSec,
+    });
+    renderReplayList();
+  }
+}
+
+function renderReplayList(): void {
+  const listEl = document.getElementById('replay-list');
+  if (!listEl) return;
+  const saved = replayRecorder.getSavedReplays();
+  if (saved.length === 0) {
+    listEl.innerHTML = '<div style="color:#64748b;font-size:12px;">No saved replays yet. Race to record up to your last 5 races!</div>';
+    return;
+  }
+  listEl.innerHTML = '';
+  saved.forEach((rep, idx) => {
+    const row = document.createElement('div');
+    row.className = 'saved-item';
+    row.innerHTML = `
+      <div>
+        <strong>#${idx + 1} · ${rep.circuitName}</strong>
+        <div style="font-size:11px;color:#94a3b8;">${rep.carName} • ${rep.mode} • ${formatTime(rep.durationSec)} • ${rep.date}</div>
+      </div>
+      <button type="button" class="btn-secondary" style="padding:5px 12px;font-size:11px;">Watch</button>
+    `;
+    const watchBtn = row.querySelector('button');
+    watchBtn?.addEventListener('click', () => {
+      if (replayRecorder.loadSavedReplay(rep.id)) {
+        startReplayPlayback();
+      }
+    });
+    listEl.appendChild(row);
+  });
+}
+
 function returnToMenuOverlay(openPanelId: string | null = null): void {
+  persistCurrentResourcesAndReplay();
   appState = 'menu';
   canDrive = false;
   $('app').classList.remove('in-race');
@@ -795,8 +841,12 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   const startIdx = mySpawn.startIdx;
 
   playerVehicle = new RapierVehicle(world, spec, startPos, startHeading);
+  // Carry over fuel & tire health from the previous race
+  const savedRes = StorageManager.getPersistedResources();
+  playerVehicle.setResources(savedRes.fuelPct, savedRes.tireWearPct);
   playerVisuals = buildFormulaCarMesh(spec);
   playerVisuals.applyCustomization(currentCustomization);
+  playerVisuals.setTireWearVisual(savedRes.tireWearPct, 0);
   scene.add(playerVisuals.root);
   scene.add(playerVisuals.contactShadow);
   playerVisuals.wheels.forEach((w) => scene.add(w));
@@ -931,6 +981,7 @@ function finishSession(position: number): void {
 
   const spec = getCarSpecById(selectedCarId);
   const circName = circuit?.definition.name || 'Circuit';
+  persistCurrentResourcesAndReplay();
 
   if (bestLap !== null) {
     StorageManager.addLeaderboardEntry({
@@ -2695,6 +2746,7 @@ function animate(now: number): void {
             playerVehicle.rechargeErs();
             doneLabels.push('DRS/ERS 100%');
           }
+          StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct());
           playerVehicle.resetTo(stop.rejoinPos, stop.heading);
           cameraController.snapTo(stop.rejoinPos, qStop);
           activeRepairStop = null;
@@ -3359,6 +3411,7 @@ async function bootstrap(): Promise<void> {
   renderCircuitList();
   updateMenuSummary();
   renderUpdateLog();
+  renderReplayList();
   initTouchControls();
 
   garageShowroom.showCar(initialSpec, currentCustomization);

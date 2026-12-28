@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-27',
     label: 'December 27, 2026',
     updates: [
+      'Redesigned the recovery tow truck with smooth beveled ExtrudeGeometry curves (aerodynamic cab, sloped hood, flared wheel arches, twin exhausts, hydraulic boom & winch), tuned tires to 1.5 laps & fuel to 2.0 laps with race-to-race carryover, and expanded Replays to keep the last 5 races.',
       'Moved the volume dial up out of the bottom-right corner whenever touch controls are active so it no longer covers the green GAS button.',
       'Fixed 310+ km/h wall/barrier crashes that were swallowed by Rapier before damage ran, and added dramatic high-speed crash launch, spin kick, sparks, and catastrophic impact scaling.',
       'Added full phone & tablet multi-touch controls: Left/Right steering, Gas, Brake/Reverse, Boost (Space), DRS, Camera, Racing Line, Map, Reset, Shift Q−/E+, and Pause buttons (auto-shown on touch devices).',

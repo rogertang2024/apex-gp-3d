@@ -179,6 +179,11 @@ export class RapierVehicle {
     this.ersPct = 100;
   }
 
+  public setResources(fuelPct: number, tireWearPct: number): void {
+    this.fuelPct = THREE.MathUtils.clamp(fuelPct, 0, 100);
+    this.tireWearPct = THREE.MathUtils.clamp(tireWearPct, 0, 100);
+  }
+
   public getErsPct(): number {
     return Math.round(this.ersPct);
   }
@@ -667,15 +672,15 @@ export class RapierVehicle {
     // Wheel spin visual
     this.wheelSpin += (forwardSpeed / this.wheelRadius) * dt;
 
-    // Tire temperature, wear (~2 laps = ~6,800m) & fuel (~2.5 laps = ~8,500m) simulation
+    // Tire wear (~1.5 laps = ~5,100m) & fuel (~2.0 laps = ~6,800m) simulation
     const targetTemp = 68 + Math.min(48, speedKmh * 0.14 + Math.abs(this.steerRamp) * 14);
     this.tireTempC += (targetTemp - this.tireTempC) * dt * 0.25;
     if (canDrive && speedMs > 1.5) {
       const distStepM = speedMs * dt;
-      const twoLapDistM = 6800;
-      const fuelDistM = 8500; // 2.5 laps per full tank
+      const tireDistM = 5100; // 1.5 laps per set of tires
+      const fuelDistM = 6800; // 2.0 laps per full tank
       const offTrackMult = surface === 'gravel' || surface === 'grass' ? 2.2 : 1.0;
-      const tireWearDrop = (distStepM / twoLapDistM) * (90 + Math.abs(this.steerRamp) * 28) * offTrackMult;
+      const tireWearDrop = (distStepM / tireDistM) * (90 + Math.abs(this.steerRamp) * 28) * offTrackMult;
       const fuelDrop = (distStepM / fuelDistM) * (70 + this.throttleSmoothed * 50);
       this.tireWearPct = Math.max(0, this.tireWearPct - tireWearDrop);
       this.fuelPct = Math.max(0, this.fuelPct - fuelDrop);
