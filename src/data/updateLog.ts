@@ -14,6 +14,8 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Improved frame rate & reduced lag: disabled heavy GTAO pass below Ultra, lowered shadow map to 1024×1024 on Low–High, capped pixel ratio at 1.5×, and simplified skybox cloud FBM from 5 to 3 octaves.',
+      'Switched all speed displays across the HUD speedometer, home hero KPIs, garage stats, and tow truck toast from KM/H to MPH.',
       'Improved cornering grip, yaw turn-in authority, and ground-effect downforce while heavily reducing barrier launch lift so cars carve tight turns smoothly without flying off the road.',
       'Decreased collision damage levels for both player and AI cars (~45% less damage per hit, higher graze threshold) so cars last much longer before smoking or catching fire.',
       'Added powdery snow accumulation on top of all grandstand roofs and on upward-facing bodywork of player, AI, and multiplayer cars during Snow weather.',

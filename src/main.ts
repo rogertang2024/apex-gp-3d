@@ -115,7 +115,7 @@ let timeOfDay: TimeOfDay = 'afternoon';
 
 // --- Three.js Renderer & Scene ---
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: graphics.antiAliasing, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * graphics.renderScale);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * graphics.renderScale);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = graphics.shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -152,7 +152,8 @@ gtaoPass.updatePdMaterial({
   rings: 2,
   samples: 8,
 });
-gtaoPass.enabled = graphics.quality === 'high' || graphics.quality === 'ultra';
+// GTAO contact AO is expensive on integrated GPUs — enable only on Ultra preset for smooth FPS everywhere
+gtaoPass.enabled = graphics.quality === 'ultra';
 // Exclude sprites, sky dome, particles, and transparent billboards (clouds, sun glow, fences, decals)
 // from GTAO's overrideMaterial depth/normal pre-pass so they never cast dark rectangular AO boxes!
 const origGtaoRender = gtaoPass.render.bind(gtaoPass);
@@ -197,7 +198,7 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff5dc, 3.6);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(graphics.quality === 'ultra' ? 2048 : 1024, graphics.quality === 'ultra' ? 2048 : 1024);
 sunLight.shadow.camera.near = 10;
 sunLight.shadow.camera.far = 300;
 const shadowBounds = 44; // Tight 88m×88m frustum tracking the car (~4cm crisp shadows!)
@@ -1146,7 +1147,7 @@ function updateMenuSummary(): void {
   $('hero-car-desc').textContent = spec.description;
   $('hero-stats-mini').innerHTML = `
     <div class="hero-kpi"><span class="kpi-k">POWER</span><strong class="kpi-v mono">${spec.powerHp} HP</strong></div>
-    <div class="hero-kpi"><span class="kpi-k">TOP SPEED</span><strong class="kpi-v mono">${spec.maxSpeedKmh} KM/H</strong></div>
+    <div class="hero-kpi"><span class="kpi-k">TOP SPEED</span><strong class="kpi-v mono">${Math.round(spec.maxSpeedKmh * 0.621371)} MPH</strong></div>
     <div class="hero-kpi"><span class="kpi-k">HANDLING</span><strong class="kpi-v mono">${spec.handling}</strong></div>
     <div class="hero-kpi"><span class="kpi-k">DOWNFORCE</span><strong class="kpi-v mono">${spec.downforce}</strong></div>
   `;
@@ -1187,7 +1188,7 @@ function renderCarStats(car: typeof CAR_CATALOG[0]): void {
   updateTokenDisplays();
 
   const rows: Array<{ key: UpgradeKey; label: string; val: string; pct: number }> = [
-    { key: 'topSpeed', label: 'Top Speed', val: `${eff.maxSpeedKmh} km/h`, pct: Math.min(100, (eff.maxSpeedKmh / 380) * 100) },
+    { key: 'topSpeed', label: 'Top Speed', val: `${Math.round(eff.maxSpeedKmh * 0.621371)} mph`, pct: Math.min(100, (eff.maxSpeedKmh / 380) * 100) },
     { key: 'acceleration', label: 'Acceleration', val: `${eff.acceleration}`, pct: Math.min(100, (eff.acceleration / 120) * 100) },
     { key: 'braking', label: 'Braking', val: `${eff.braking}`, pct: Math.min(100, (eff.braking / 120) * 100) },
     { key: 'handling', label: 'Handling', val: `${eff.handling}`, pct: Math.min(100, (eff.handling / 120) * 100) },
@@ -1548,13 +1549,14 @@ $<HTMLInputElement>('aud-env').value = String(audioSettings.environment);
 $('set-quality').addEventListener('change', (e) => {
   graphics = getPresetGraphics((e.target as HTMLSelectElement).value as GraphicsQuality);
   StorageManager.setGraphicsSettings(graphics);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * graphics.renderScale);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * graphics.renderScale);
   renderer.shadowMap.enabled = graphics.shadows;
+  gtaoPass.enabled = graphics.quality === 'ultra';
   envController?.setCrowdDensity(graphics.crowdDensity);
 });
 $('set-scale').addEventListener('input', (e) => {
   graphics.renderScale = Number((e.target as HTMLInputElement).value);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * graphics.renderScale);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * graphics.renderScale);
   StorageManager.setGraphicsSettings(graphics);
 });
 $('set-crowd').addEventListener('input', (e) => {
@@ -2149,7 +2151,7 @@ function updateHudTelemetry(tel: VehicleTelemetry, onTrack: boolean, drsZone: bo
     stuckEl.textContent = `CAR STUCK — RECOVERING TO TRACK IN ${rem}s`;
   }
   $('slipstream-badge').classList.toggle('hidden', !slipstreamActive || wrongDirection);
-  $('hud-speed').textContent = String(tel.speedKmh);
+  $('hud-speed').textContent = String(Math.round(tel.speedKmh * 0.621371));
   $('hud-gear').textContent = tel.gearLabel;
 
   // Best-lap sector/progress delta + sliding delta bar
@@ -2768,7 +2770,7 @@ function animate(now: number): void {
       towToastAccum = 0.6;
       towReason = playerVehicle.getFuelPct() <= 0 ? 'OUT OF FUEL' : 'BLOWN TIRES';
       towTruck.setVisible(true);
-      showBroadcastToast('TOW TRUCK · 100 KM/H', `${towReason} — TOWING TO PIT STOP`, 'amber', 2200);
+      showBroadcastToast('TOW TRUCK · 62 MPH', `${towReason} — TOWING TO PIT STOP`, 'amber', 2200);
     }
 
     // Drive Tow Truck + rescued car smoothly along the centerline at 100 km/h right into the pit stop bay!
@@ -2815,7 +2817,7 @@ function animate(now: number): void {
       towToastAccum += dt;
       if (towToastAccum >= 0.85) {
         towToastAccum = 0;
-        showBroadcastToast('TOW TRUCK · 100 KM/H', `${towReason} — HEADING TO PIT STOP`, 'amber', 1000);
+        showBroadcastToast('TOW TRUCK · 62 MPH', `${towReason} — HEADING TO PIT STOP`, 'amber', 1000);
       }
 
       if (remIdx <= 3.5 || remIdx > TRACK_SAMPLES - 6) {
