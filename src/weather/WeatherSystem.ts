@@ -49,6 +49,16 @@ export class WeatherSystem {
   private snowCount = 2600;
   private snowTime = 0;
 
+  // Distant jagged 3D lightning bolt + brief storm sky flash (only during thunderstorm)
+  private lightningGroup = new THREE.Group();
+  private lightningMain: THREE.Line;
+  private lightningBranch: THREE.Line;
+  private lightningLight: THREE.PointLight;
+  private lightningTimer = 2.4;
+  private lightningFlash = 0;
+  private baseHemiIntensity = 0.28;
+  private baseSunIntensity = 1.0;
+
   private weather: WeatherType = 'sunny';
   private timeOfDay: TimeOfDay = 'afternoon';
   private wetness = 0;
@@ -115,6 +125,24 @@ export class WeatherSystem {
     this.snowPoints.visible = false;
     scene.add(this.snowPoints);
 
+    // Jagged 3D lightning bolt + flash light (kept hidden unless a safe distant strike fires)
+    const boltMat = new THREE.LineBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.98,
+    });
+    const mainGeo = new THREE.BufferGeometry();
+    mainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    const branchGeo = new THREE.BufferGeometry();
+    branchGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6 * 3), 3));
+    this.lightningMain = new THREE.Line(mainGeo, boltMat);
+    this.lightningBranch = new THREE.Line(branchGeo, boltMat);
+    this.lightningLight = new THREE.PointLight(0xdbeafe, 0, 320, 1.2);
+    this.lightningGroup.name = 'thunderstorm-lightning';
+    this.lightningGroup.visible = false;
+    this.lightningGroup.add(this.lightningMain, this.lightningBranch, this.lightningLight);
+    scene.add(this.lightningGroup);
+
     // Physical atmospheric Sky dome
     this.sky = new Sky();
     this.sky.scale.setScalar(4500);
@@ -155,6 +183,8 @@ export class WeatherSystem {
       this.sunGroup.visible = false;
       this.rainPoints.visible = false;
       this.snowPoints.visible = false;
+      this.lightningGroup.visible = false;
+      this.lightningFlash = 0;
       this.scene.fog = null;
       this.scene.background = new THREE.Color(0x0d1320);
       this.scene.environment = this.studioEnvTexture;
@@ -188,6 +218,7 @@ export class WeatherSystem {
         return 0.85;
       case 'light_rain':
       case 'heavy_rain':
+      case 'thunderstorm':
         return 1.0;
       case 'snow':
         return 0.9;
@@ -203,7 +234,11 @@ export class WeatherSystem {
   }
 
   public isRaining(): boolean {
-    return this.weather === 'light_rain' || this.weather === 'heavy_rain';
+    return this.weather === 'light_rain' || this.weather === 'heavy_rain' || this.weather === 'thunderstorm';
+  }
+
+  public isThunderstorm(): boolean {
+    return this.weather === 'thunderstorm';
   }
 
   public isSnowing(): boolean {
@@ -354,6 +389,16 @@ export class WeatherSystem {
       hemiIntensity += 0.14;
       fogFar *= 0.52;
       this.wetness = 1.0;
+    } else if (this.weather === 'thunderstorm') {
+      skyColor = 0x0b1220;
+      sunColor = 0x94a3b8;
+      sunIntensity = 0.28;
+      hemiSky = 0x1e293b;
+      hemiGround = 0x090c12;
+      hemiIntensity = 0.18;
+      fogFar *= 0.45;
+      turbidity = 14.0;
+      this.wetness = 1.0;
     } else if (this.weather === 'snow') {
       skyColor = this.timeOfDay === 'night' ? 0x111827 : 0xdbe6f0;
       sunColor = 0xeff6ff;
@@ -393,6 +438,8 @@ export class WeatherSystem {
       const fogDensity =
         this.weather === 'foggy'
           ? 0.0052
+          : this.weather === 'thunderstorm'
+          ? 0.0028
           : this.weather === 'heavy_rain'
           ? 0.0024
           : this.weather === 'snow'
@@ -407,10 +454,16 @@ export class WeatherSystem {
     this.hemiLight.color.setHex(hemiSky);
     this.hemiLight.groundColor.setHex(hemiGround);
     this.hemiLight.intensity = hemiIntensity;
+    this.baseHemiIntensity = hemiIntensity;
+    this.baseSunIntensity = sunIntensity;
 
     // Show physical Sky dome + visible glowing Sun during daytime
     const isDaytime = this.timeOfDay !== 'night';
-    const showSkyDome = isDaytime && this.weather !== 'heavy_rain' && this.weather !== 'foggy';
+    const showSkyDome =
+      isDaytime &&
+      this.weather !== 'heavy_rain' &&
+      this.weather !== 'thunderstorm' &&
+      this.weather !== 'foggy';
     this.sky.visible = showSkyDome;
     if (showSkyDome) {
       const uniforms = this.sky.material.uniforms;
@@ -438,10 +491,74 @@ export class WeatherSystem {
 
     this.rainPoints.visible = this.isRaining();
     this.snowPoints.visible = this.isSnowing();
+    if (!this.isThunderstorm()) {
+      this.lightningGroup.visible = false;
+      this.lightningFlash = 0;
+    }
     void this.renderer;
   }
 
-  public update(dt: number, focusPos: THREE.Vector3, drawDistance: number): void {
+  private triggerLightningBolt(
+    focusPos: THREE.Vector3,
+    trackDistFn?: (x: number, z: number) => number
+  ): void {
+    // Pick a strike point far clear of the road, barriers, garages, grandstands/spectators, and cars (>= 54m from track)
+    let sx = focusPos.x + 120;
+    let sz = focusPos.z + 120;
+    let found = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 95 + Math.random() * 145;
+      const cx = focusPos.x + Math.cos(ang) * dist;
+      const cz = focusPos.z + Math.sin(ang) * dist;
+      const roadDist = trackDistFn ? trackDistFn(cx, cz) : 999;
+      if (roadDist > 54) {
+        sx = cx;
+        sz = cz;
+        found = true;
+        break;
+      }
+    }
+    if (!found) return;
+
+    const mainArr = (this.lightningMain.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const branchArr = (this.lightningBranch.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const topY = 120;
+    let bx = sx;
+    let bz = sz;
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      const jitter = i === 0 || i === 11 ? 0 : 9.5;
+      const px = sx + (Math.random() - 0.5) * jitter;
+      const py = topY * (1 - t);
+      const pz = sz + (Math.random() - 0.5) * jitter;
+      mainArr[i * 3] = px;
+      mainArr[i * 3 + 1] = py;
+      mainArr[i * 3 + 2] = pz;
+      if (i === 4) {
+        bx = px;
+        bz = pz;
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      branchArr[i * 3] = bx + t * 18 + (i === 0 ? 0 : (Math.random() - 0.5) * 6);
+      branchArr[i * 3 + 1] = topY * (1 - 4 / 11) - t * 42;
+      branchArr[i * 3 + 2] = bz + t * 14 + (i === 0 ? 0 : (Math.random() - 0.5) * 6);
+    }
+    this.lightningMain.geometry.attributes.position.needsUpdate = true;
+    this.lightningBranch.geometry.attributes.position.needsUpdate = true;
+    this.lightningLight.position.set(sx, 48, sz);
+    this.lightningGroup.visible = true;
+    this.lightningFlash = 1.0;
+  }
+
+  public update(
+    dt: number,
+    focusPos: THREE.Vector3,
+    drawDistance: number,
+    trackDistFn?: (x: number, z: number) => number
+  ): void {
     // Anchor visible Sun infinitely far relative to player camera so it stays fixed on the sky dome
     if (this.sunGroup.visible) {
       this.sunGroup.position.copy(focusPos).addScaledVector(this.sunDirection, 850);
@@ -464,7 +581,7 @@ export class WeatherSystem {
     }
 
     if (this.rainPoints.visible) {
-      const speed = this.weather === 'heavy_rain' ? 42 : 28;
+      const speed = this.weather === 'thunderstorm' ? 52 : this.weather === 'heavy_rain' ? 42 : 28;
       for (let i = 0; i < this.rainCount; i++) {
         let y = this.rainPositions[i * 3 + 1] - speed * dt;
         if (y < 0) {
@@ -475,6 +592,26 @@ export class WeatherSystem {
         this.rainPositions[i * 3 + 1] = y;
       }
       this.rainPoints.geometry.attributes.position.needsUpdate = true;
+    }
+
+    if (this.isThunderstorm()) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 2.6 + Math.random() * 3.8;
+        this.triggerLightningBolt(focusPos, trackDistFn);
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 4.2);
+        const flicker = this.lightningFlash > 0.55 || (this.lightningFlash > 0.22 && this.lightningFlash < 0.36);
+        this.lightningGroup.visible = flicker;
+        this.lightningLight.intensity = flicker ? this.lightningFlash * 18 : 0;
+        this.hemiLight.intensity = this.baseHemiIntensity + (flicker ? this.lightningFlash * 1.65 : 0);
+        this.sunLight.intensity = this.baseSunIntensity + (flicker ? this.lightningFlash * 1.4 : 0);
+      } else {
+        this.lightningGroup.visible = false;
+        this.hemiLight.intensity = this.baseHemiIntensity;
+        this.sunLight.intensity = this.baseSunIntensity;
+      }
     }
 
     if (this.snowPoints.visible) {

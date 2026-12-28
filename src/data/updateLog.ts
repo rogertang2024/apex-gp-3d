@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-27',
     label: 'December 27, 2026',
     updates: [
+      'Added new Thunderstorm weather: very dark storm sky, heavy rain, flash lighting, and distant 3D lightning bolts kept safely away from the road, spectators, garages, and cars.',
       'Added this Update Log panel in the top navigation bar (between Replays and RACE), grouped by day.',
       'Added snow coverage across the asphalt road, shoulders, and terrain, constant wrap-around snowfall, and stronger visual wear/deflation on damaged tires.',
       'Synced remote tire wear visuals and the recovery tow truck across online multiplayer.',

@@ -522,6 +522,7 @@ function buildWorldForCircuit(circuitId: string): void {
     'debris-strut',
     'engine-fire',
     'tow-truck',
+    'thunderstorm-lightning',
   ]);
   for (let i = scene.children.length - 1; i >= 0; i--) {
     const child = scene.children[i];
@@ -3039,7 +3040,9 @@ function animate(now: number): void {
       const cloudCover = weatherSystem.getCloudCover();
       envController?.update(now * 0.001, pVec, weatherSystem.isNight(), cloudCover);
       circuit?.updateAtmosphere?.(now * 0.001, cloudCover);
-      weatherSystem.update(dt, pVec, graphics.drawDistance);
+      weatherSystem.update(dt, pVec, graphics.drawDistance, (x, z) =>
+        circuit ? circuit.querySurface(x, z).dist : 999
+      );
       particleSystem.update(dt);
       speedWindEffect.update(
         dt,
@@ -3182,7 +3185,9 @@ function animate(now: number): void {
       if (replayPlaying) {
         particleSystem.update(dt * replaySpeed);
       }
-      weatherSystem.update(dt, pVec, graphics.drawDistance);
+      weatherSystem.update(dt, pVec, graphics.drawDistance, (x, z) =>
+        circuit ? circuit.querySurface(x, z).dist : 999
+      );
       sunLight.position.set(pVec.x + 55, pVec.y + 85, pVec.z + 35);
       sunLight.target.position.copy(pVec);
     }
