@@ -65,7 +65,34 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-17',
     label: 'December 17, 2026',
     updates: [
-      'Initial release: Apex GP 3D Formula 1 Racing Simulator with Rapier physics, 18 F1-inspired circuits, garage customization, AI racers, weather, replay, and F1 audio.',
+      'Initial GitHub release: Apex GP 3D Formula 1 Racing Simulator.',
+      'Rebuilt the home page into a 3D F1 garage showroom, fixed floating wheels, and fixed garage load errors.',
+      'Expanded to 18 distinct F1-inspired circuits and moved spectators safely back from the road.',
+      'Added sponsor decals, curved tire sidewall branding, multi-coat metallic micro-flake paint, and balanced garage/track lighting.',
+      'Added AgX tone mapping, GTAO contact ambient occlusion, 1K Poly Haven PBR asphalt/grass textures, and wet puddles/racing groove.',
+      'Brightened skies, fixed cloud appearance (clear sunny sky), upgraded background mountains/pyramids, and sped up AI cars.',
+    ],
+  },
+  {
+    date: '2026-12-12',
+    label: 'December 12, 2026',
+    updates: [
+      'Overhauled F1 car controls inspired by LibreCorsa with smoother turning and higher steering sensitivity.',
+      'Added strict wrong-direction detection with warning sign and 5-second automatic turn-around.',
+      'Added automatic stuck-car recovery back onto the track.',
+      'Added solid car-to-car collision blocking so cars never overlap and tuned passing to feel smoother.',
+      'Upgraded car visuals, removed wheel patterns, fixed blocked camera view, and redesigned the racing HUD & home page UI.',
+      'Upgraded F1 engine sound effects and added an interactive rotary volume dial.',
+    ],
+  },
+  {
+    date: '2026-12-03',
+    label: 'December 3, 2026',
+    updates: [
+      'Upgraded trackside barricades to fully block leaving the track and removed grass and hills from the middle of the road.',
+      'Improved car turning physics and braking behavior.',
+      'Improved sky clouds and made grandstand spectators look more like real people.',
+      'Fixed UI text formatting and textbox sizing.',
     ],
   },
 ];
