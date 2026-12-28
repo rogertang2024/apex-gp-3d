@@ -1182,7 +1182,7 @@ function renderCarStats(car: typeof CAR_CATALOG[0]): void {
   updateTokenDisplays();
 
   const rows: Array<{ key: UpgradeKey; label: string; val: string; pct: number }> = [
-    { key: 'topSpeed', label: 'Top Speed', val: `${eff.maxSpeedKmh} km/h`, pct: Math.min(100, (eff.maxSpeedKmh / 365) * 100) },
+    { key: 'topSpeed', label: 'Top Speed', val: `${eff.maxSpeedKmh} km/h`, pct: Math.min(100, (eff.maxSpeedKmh / 380) * 100) },
     { key: 'acceleration', label: 'Acceleration', val: `${eff.acceleration}/100`, pct: eff.acceleration },
     { key: 'braking', label: 'Braking', val: `${eff.braking}/100`, pct: eff.braking },
     { key: 'handling', label: 'Handling', val: `${eff.handling}/100`, pct: eff.handling },

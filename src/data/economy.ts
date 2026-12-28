@@ -10,7 +10,7 @@ export type UpgradeKey =
 
 export type CarUpgrades = Record<UpgradeKey, number>;
 
-export const MAX_UPGRADE_LEVEL = 5;
+export const MAX_UPGRADE_LEVEL = 10;
 export const STARTING_TOKENS = 250;
 
 export const UPGRADE_KEYS: UpgradeKey[] = [
@@ -40,7 +40,7 @@ export const DIFFICULTY_MULTIPLIERS: Record<DifficultyLevel, number> = {
 
 export function getUpgradeCost(currentLevel: number): number {
   if (currentLevel >= MAX_UPGRADE_LEVEL) return 0;
-  return 60 + currentLevel * 50;
+  return 40 + currentLevel * 35;
 }
 
 export function applyCarUpgrades(base: CarSpec, upgrades: CarUpgrades): CarSpec {
@@ -54,13 +54,13 @@ export function applyCarUpgrades(base: CarSpec, upgrades: CarUpgrades): CarSpec 
 
   return {
     ...base,
-    maxSpeedKmh: Math.min(365, base.maxSpeedKmh + ts * 3),
-    powerHp: Math.min(1100, base.powerHp + ts * 6 + ac * 5),
-    acceleration: Math.min(100, base.acceleration + ac * 2),
-    braking: Math.min(100, base.braking + br * 2),
-    handling: Math.min(100, base.handling + ha * 2),
-    downforce: Math.min(100, base.downforce + df * 2),
-    tireGrip: Math.min(100, base.tireGrip + tg * 2),
+    maxSpeedKmh: Math.min(380, Math.round(base.maxSpeedKmh + ts * 3)),
+    powerHp: Math.min(1150, Math.round(base.powerHp + ts * 5 + ac * 4)),
+    acceleration: Math.min(100, Math.round(base.acceleration + ac * 1.5)),
+    braking: Math.min(100, Math.round(base.braking + br * 1.5)),
+    handling: Math.min(100, Math.round(base.handling + ha * 1.5)),
+    downforce: Math.min(100, Math.round(base.downforce + df * 1.5)),
+    tireGrip: Math.min(100, Math.round(base.tireGrip + tg * 1.5)),
   };
 }
 

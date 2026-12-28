@@ -901,7 +901,8 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     expect(upgraded.downforce).toBeGreaterThan(base.downforce);
     expect(upgraded.tireGrip).toBeGreaterThan(base.tireGrip);
     expect(getUpgradeCost(1)).toBeGreaterThan(getUpgradeCost(0));
-    expect(getUpgradeCost(5)).toBe(0);
+    expect(getUpgradeCost(9)).toBeGreaterThan(0);
+    expect(getUpgradeCost(10)).toBe(0);
 
     const fullCosts = getPitServiceCosts(100, 100, 100, 100);
     expect(fullCosts.fuel + fullCosts.tires + fullCosts.repair + fullCosts.ers).toBe(0);
