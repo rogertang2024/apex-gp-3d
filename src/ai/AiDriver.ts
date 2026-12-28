@@ -5,10 +5,10 @@ import { CircuitBuildResult, TRACK_SAMPLES } from '../tracks/CircuitBuilder';
 import { buildFormulaCarMesh, FormulaCarVisuals } from '../vehicles/FormulaCarMesh';
 
 const DIFFICULTY_SPEED_SCALE: Record<DifficultyLevel, number> = {
-  beginner: 0.86,
-  intermediate: 0.98,
-  professional: 1.05,
-  expert: 1.12,
+  beginner: 0.90,
+  intermediate: 1.03,
+  professional: 1.10,
+  expert: 1.16,
 };
 
 export interface PlayerObstructionTarget {
@@ -226,8 +226,8 @@ export function createAiRacers(
         const aiTotalDmg = this.frontDamage * 0.42 + this.rearDamage * 0.26 + this.bodyDamage * 0.32;
         const aiIsOnFire = aiTotalDmg > 0.85;
         const aiIsSmoking = !aiIsOnFire && aiTotalDmg >= 0.32;
-        const aiDmgSpeedMult = aiIsOnFire ? 0.48 : aiIsSmoking ? 0.74 : 1.0;
-        const aiDmgAccelMult = aiIsOnFire ? 0.42 : aiIsSmoking ? 0.68 : 1.0;
+        const aiDmgSpeedMult = aiIsOnFire ? 0.68 : aiIsSmoking ? 0.86 : 1.0;
+        const aiDmgAccelMult = aiIsOnFire ? 0.66 : aiIsSmoking ? 0.84 : 1.0;
         const aiDmgFactor = (1.0 - (this.frontDamage * 0.09 + this.rearDamage * 0.07 + this.bodyDamage * 0.08)) * aiDmgSpeedMult;
         let targetSpeed = Math.min(
           (spec.maxSpeedKmh / 3.6) * diffScale * skillJitter * wetFactor * aiDmgFactor,
@@ -364,10 +364,10 @@ export function createAiRacers(
         lateralVel += (targetLatVel - lateralVel) * Math.min(1, dt * latAccelRate);
         this.lateralOffset = THREE.MathUtils.clamp(this.lateralOffset + lateralVel * dt, -7.2, 7.2);
 
-        const accelScale = (spec.acceleration / 88) * (0.86 + diffScale * 0.24) * aiDmgAccelMult;
-        const launchAccel = (this.speedMs < 35 ? 24.0 + (this.speedMs / 35) * 10.0 : 34.0) * accelScale;
+        const accelScale = (spec.acceleration / 88) * (0.90 + diffScale * 0.25) * aiDmgAccelMult;
+        const launchAccel = (this.speedMs < 35 ? 26.0 + (this.speedMs / 35) * 11.0 : 37.0) * accelScale;
         const accel = this.speedMs < targetSpeed ? launchAccel : -44;
-        this.speedMs = THREE.MathUtils.clamp(this.speedMs + accel * dt, 0, 108);
+        this.speedMs = THREE.MathUtils.clamp(this.speedMs + accel * dt, 0, 112);
 
         const prevIdx = Math.floor(progressFloat) % TRACK_SAMPLES;
         const approxTrackLen = 3400;
