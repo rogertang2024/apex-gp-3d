@@ -2786,8 +2786,51 @@ function animate(now: number): void {
       const nextPt = circuit.points[nextIdx];
 
       const remIdx = (towTargetStop.sampleIdx - towProgressFloat + TRACK_SAMPLES) % TRACK_SAMPLES;
-      const desiredLat = remIdx < 35 ? towTargetStop.side * 3.5 : 0;
-      towLateralOffset += (desiredLat - towLateralOffset) * Math.min(1, dt * 2.4);
+      const baseDesiredLat = remIdx < 35 ? towTargetStop.side * 3.5 : 0;
+
+      // Steer the tow truck smoothly out of the way of any AI or multiplayer cars ahead or alongside
+      let desiredLat = baseDesiredLat;
+      const obstacles: Array<{ lat: number; distAhead: number }> = [];
+      const truckCenter = currPt.pos.clone().lerp(nextPt.pos, alpha);
+      const collectObstacle = (ox: number, oz: number): void => {
+        const dx = ox - truckCenter.x;
+        const dz = oz - truckCenter.z;
+        const along = dx * currPt.tangent.x + dz * currPt.tangent.z;
+        if (along > -10 && along < 34) {
+          const lat = dx * currPt.normal.x + dz * currPt.normal.z;
+          obstacles.push({ lat, distAhead: along });
+        }
+      };
+      for (const ai of aiRacers) collectObstacle(ai.position.x, ai.position.z);
+      for (const rc of remoteCars.values()) collectObstacle(rc.position.x, rc.position.z);
+
+      if (obstacles.length > 0) {
+        const minClearance = (candLat: number): number => {
+          let minD = 99;
+          for (const ob of obstacles) {
+            const d = Math.abs(candLat - ob.lat);
+            if (d < minD) minD = d;
+          }
+          return minD;
+        };
+        if (minClearance(baseDesiredLat) < 3.6) {
+          const candidateLanes = [-6.8, -4.6, -2.4, 0, 2.4, 4.6, 6.8];
+          let bestLane = baseDesiredLat;
+          let bestScore = -999;
+          for (const lane of candidateLanes) {
+            const clear = minClearance(lane);
+            const score = Math.min(clear, 6.5) - Math.abs(lane - towLateralOffset) * 0.22 - Math.abs(lane - baseDesiredLat) * 0.08;
+            if (score > bestScore) {
+              bestScore = score;
+              bestLane = lane;
+            }
+          }
+          desiredLat = bestLane;
+        }
+      }
+
+      const dodgeRate = desiredLat !== baseDesiredLat ? 4.2 : 2.6;
+      towLateralOffset += (desiredLat - towLateralOffset) * Math.min(1, dt * dodgeRate);
 
       const carGroundPos = currPt.pos.clone().lerp(nextPt.pos, alpha).addScaledVector(currPt.normal, towLateralOffset);
       const carHeading = Math.atan2(currPt.tangent.x, currPt.tangent.z);
@@ -2807,6 +2850,30 @@ function animate(now: number): void {
       towTruck.cable.scale.set(1, 1, 1.85);
       towWheelSpin += (TOW_SPEED_MS / 0.48) * dt;
       towTruck.updateBeacon(now * 0.001, towWheelSpin);
+
+      // Keep real car-to-car collisions and damage active even while being towed
+      runCarCollisionPass(false);
+      // Also deflect any AI car that clips into the tow truck itself
+      if (netSession.role !== 'client') {
+        for (const ai of aiRacers) {
+          const dxT = ai.position.x - truckPos.x;
+          const dzT = ai.position.z - truckPos.z;
+          const distT = Math.hypot(dxT, dzT);
+          if (distT < 3.1 && distT > 0.001) {
+            const nxT = dxT / distT;
+            const nzT = dzT / distT;
+            const pushPos = ai.position.clone();
+            pushPos.x = truckPos.x + nxT * 3.15;
+            pushPos.z = truckPos.z + nzT * 3.15;
+            ai.applyCollisionState(pushPos, Math.max(0, ai.speedMs * 0.72));
+            if (now - (aiCollisionDamageMs.get(ai.id) ?? 0) > 380) {
+              aiCollisionDamageMs.set(ai.id, now);
+              ai.applyImpactDamage(Math.max(8, Math.abs(ai.speedMs - TOW_SPEED_MS) * 0.9), 'front');
+              particleSystem.emit(pushPos.clone().setY(0.5), new THREE.Vector3(nxT * 4, 2, nzT * 4), 'spark', 6);
+            }
+          }
+        }
+      }
 
       if (telemetry) {
         telemetry.speedMs = TOW_SPEED_MS;
