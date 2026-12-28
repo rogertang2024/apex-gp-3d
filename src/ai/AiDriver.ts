@@ -44,7 +44,8 @@ export interface AiRacer {
     allRacers: AiRacer[],
     wetness: number,
     playerTarget?: PlayerObstructionTarget,
-    extraTargets?: PlayerObstructionTarget[]
+    extraTargets?: PlayerObstructionTarget[],
+    snowiness?: number
   ) => void;
   /** Multiplayer clients: place this AI car exactly where the host simulated it. */
   applyNetState: (
@@ -174,7 +175,8 @@ export function createAiRacers(
         allRacers: AiRacer[],
         wetness: number,
         playerTarget?: PlayerObstructionTarget,
-        extraTargets?: PlayerObstructionTarget[]
+        extraTargets?: PlayerObstructionTarget[],
+        snowiness = 0
       ) {
         if (!canDrive) {
           syncAiMeshes(this);
@@ -200,7 +202,7 @@ export function createAiRacers(
         const aheadCurv = Math.abs(circuit.points[lookAheadIdx].curvature);
         const cornerCapMs = aheadCurv > 0.012 ? 48 : aheadCurv > 0.006 ? 66 : 106;
         const cornerDiffFactor = Math.min(1.08, 0.84 + diffScale * 0.20);
-        const wetFactor = 1 - wetness * 0.20;
+        const wetFactor = (1 - wetness * 0.22) * (1 - snowiness * 0.22);
 
         // Occasional minor mistake on beginner only (never during launch or when player is attacking)
         const playerNear = playerTarget && playerTarget.position.distanceToSquared(this.position) < 400;

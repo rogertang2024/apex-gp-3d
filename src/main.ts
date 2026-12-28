@@ -2298,7 +2298,9 @@ function animate(now: number): void {
         canDrive && !localRaceFinished,
         surf.drsZone,
         wake.dragMultiplier,
-        wake.downforceMultiplier
+        wake.downforceMultiplier,
+        weatherSystem.getWetness(),
+        weatherSystem.getSnowiness()
       );
 
       // Update AI opponents in lockstep 60Hz (pause AI during offline pit stops & tow rescues so the field doesn't fly past!)
@@ -2330,7 +2332,15 @@ function animate(now: number): void {
             };
           });
           for (const ai of aiRacers) {
-            ai.update(fixedDt, canDrive, aiRacers, weatherSystem.getWetness(), playerTarget, extraTargets);
+            ai.update(
+              fixedDt,
+              canDrive,
+              aiRacers,
+              weatherSystem.getWetness(),
+              playerTarget,
+              extraTargets,
+              weatherSystem.getSnowiness()
+            );
           }
           runCarCollisionPass(false);
         }
@@ -2763,8 +2773,6 @@ function animate(now: number): void {
       if (telemetry.speedKmh > 30) {
         if (surf.surface === 'gravel' || surf.surface === 'grass') {
           particleSystem.emit(pVec, velVec, 'gravel', 2);
-        } else if (weatherSystem.isRaining()) {
-          particleSystem.emit(pVec, velVec, 'spray', 2);
         } else if (telemetry.brake > 0.7 && telemetry.speedKmh > 110) {
           particleSystem.emit(pVec, velVec, 'smoke', 1);
         }
@@ -2848,22 +2856,13 @@ function animate(now: number): void {
         }
       }
 
-      // Sync AI visuals + wet rooster-tail spray & rain light pulse
+      // Sync AI visuals + rain brake light pulse (no water spray line behind cars)
       const rainingNow = weatherSystem.isRaining();
       const rainPulse = rainingNow ? (Math.sin(now * 0.018) > 0 ? 2.8 : 0.3) : 0.5;
       for (const ai of aiRacers) {
         ai.syncVisuals();
         ai.visuals.setWheelBlur(ai.speedMs * 3.6);
         ai.visuals.brakeLightMat.emissiveIntensity = rainPulse;
-        if (rainingNow && ai.speedMs > 22 && ai.position.distanceToSquared(pVec) < 16000) {
-          const aiFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ai.quaternion);
-          particleSystem.emit(
-            ai.position.clone().addScaledVector(aiFwd, -2.0),
-            aiFwd.multiplyScalar(ai.speedMs),
-            'spray',
-            1
-          );
-        }
       }
 
       // Lap & Sector progression

@@ -23,6 +23,7 @@ export type WeatherType =
   | 'overcast'
   | 'light_rain'
   | 'heavy_rain'
+  | 'snow'
   | 'foggy'
   | 'dynamic';
 

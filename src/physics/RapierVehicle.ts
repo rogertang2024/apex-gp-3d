@@ -337,7 +337,9 @@ export class RapierVehicle {
     canDrive: boolean,
     drsAllowed: boolean,
     wakeDragMultiplier = 1.0,
-    wakeDownforceMultiplier = 1.0
+    wakeDownforceMultiplier = 1.0,
+    wetness = 0,
+    snowiness = 0
   ): VehicleTelemetry {
     const gas = canDrive ? input.throttle : 0;
     const brk = canDrive ? input.brake : 0;
@@ -421,7 +423,9 @@ export class RapierVehicle {
 
     const wearFactor = 0.85 + (this.tireWearPct / 100) * 0.15;
     const modeAssist = controls.physicsMode === 'arcade' ? 1.18 : 1.0;
-    const surfaceGrip = SURFACE_GRIP[surface] * (this.spec.tireGrip / 90) * wearFactor * modeAssist * smokeFireGripMult;
+    // Rain makes the road slippery; snow adds slushy slip AND extra rolling friction below
+    const weatherGripMult = (1 - wetness * 0.24) * (1 - snowiness * 0.16);
+    const surfaceGrip = SURFACE_GRIP[surface] * (this.spec.tireGrip / 90) * wearFactor * modeAssist * smokeFireGripMult * weatherGripMult;
 
     // Assisted steering computation with silky-smooth rack filtering
     const targetSteerAngle = this.computeAssistedSteerAngle(
@@ -545,7 +549,9 @@ export class RapierVehicle {
       let longForce = 0;
       const wakeAdvantage = Math.max(0, 1.0 - wakeDragMultiplier);
       const ersTopBonus = this.ersActive ? 18 : 0;
-      const maxSpeedMs = (this.spec.maxSpeedKmh + (this.drsActive ? 20 : 0) + ersTopBonus + wakeAdvantage * 45) / 3.6;
+      const maxSpeedMs =
+        ((this.spec.maxSpeedKmh + (this.drsActive ? 20 : 0) + ersTopBonus + wakeAdvantage * 45) / 3.6) *
+        (1 - snowiness * 0.20);
 
       if (gas > 0) {
         if (forwardSpeed < -0.25) {
@@ -581,8 +587,8 @@ export class RapierVehicle {
         }
       }
 
-      // Rolling resistance + surface drag (realistic low-drag F1 slicks on asphalt)
-      longForce -= vLong * (2.2 + SURFACE_DRAG[surface] * 65);
+      // Rolling resistance + surface drag (snow adds heavy slush/friction drag so car moves slower!)
+      longForce -= vLong * (2.2 + SURFACE_DRAG[surface] * 65 + snowiness * 44);
 
       const forcePoint = worldAttach.clone();
       forcePoint.y = THREE.MathUtils.lerp(worldAttach.y, pos.y + 0.08, 0.72);

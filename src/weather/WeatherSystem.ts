@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { TimeOfDay, WeatherType } from '../types';
-import { createRainStreakTexture } from '../utils/textures';
+import { createRainStreakTexture, createSoftPuffTexture } from '../utils/textures';
 
 function createSunGlowTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -43,6 +43,11 @@ export class WeatherSystem {
   private rainPoints: THREE.Points;
   private rainPositions: Float32Array;
   private rainCount = 2400;
+
+  private snowPoints: THREE.Points;
+  private snowPositions: Float32Array;
+  private snowCount = 2000;
+  private snowTime = 0;
 
   private weather: WeatherType = 'sunny';
   private timeOfDay: TimeOfDay = 'afternoon';
@@ -87,6 +92,29 @@ export class WeatherSystem {
     this.rainPoints.visible = false;
     scene.add(this.rainPoints);
 
+    // Snow particle pool (soft white drifting flakes)
+    const snowGeo = new THREE.BufferGeometry();
+    this.snowPositions = new Float32Array(this.snowCount * 3);
+    for (let i = 0; i < this.snowCount; i++) {
+      this.snowPositions[i * 3] = (Math.random() - 0.5) * 130;
+      this.snowPositions[i * 3 + 1] = Math.random() * 38;
+      this.snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 130;
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
+    const snowMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.52,
+      map: createSoftPuffTexture(),
+      transparent: true,
+      opacity: 0.9,
+      alphaTest: 0.02,
+      depthWrite: false,
+    });
+    this.snowPoints = new THREE.Points(snowGeo, snowMat);
+    this.snowPoints.frustumCulled = false;
+    this.snowPoints.visible = false;
+    scene.add(this.snowPoints);
+
     // Physical atmospheric Sky dome
     this.sky = new Sky();
     this.sky.scale.setScalar(4500);
@@ -126,6 +154,7 @@ export class WeatherSystem {
       this.sky.visible = false;
       this.sunGroup.visible = false;
       this.rainPoints.visible = false;
+      this.snowPoints.visible = false;
       this.scene.fog = null;
       this.scene.background = new THREE.Color(0x0d1320);
       this.scene.environment = this.studioEnvTexture;
@@ -160,6 +189,8 @@ export class WeatherSystem {
       case 'light_rain':
       case 'heavy_rain':
         return 1.0;
+      case 'snow':
+        return 0.9;
     }
   }
 
@@ -167,8 +198,16 @@ export class WeatherSystem {
     return this.wetness;
   }
 
+  public getSnowiness(): number {
+    return this.weather === 'snow' ? 1.0 : 0;
+  }
+
   public isRaining(): boolean {
     return this.weather === 'light_rain' || this.weather === 'heavy_rain';
+  }
+
+  public isSnowing(): boolean {
+    return this.weather === 'snow';
   }
 
   private bakeSkyEnvironment(
@@ -315,6 +354,16 @@ export class WeatherSystem {
       hemiIntensity += 0.14;
       fogFar *= 0.52;
       this.wetness = 1.0;
+    } else if (this.weather === 'snow') {
+      skyColor = this.timeOfDay === 'night' ? 0x111827 : 0xdbe6f0;
+      sunColor = 0xeff6ff;
+      sunIntensity *= 0.58;
+      hemiSky = 0xe2e8f0;
+      hemiGround = 0x94a3b8;
+      hemiIntensity += 0.32;
+      fogFar *= 0.62;
+      turbidity = 11.0;
+      this.wetness = 0.15;
     } else if (this.weather === 'foggy') {
       skyColor = this.timeOfDay === 'night' ? 0x0f172a : 0xcbd5e1;
       sunIntensity *= 0.45;
@@ -346,6 +395,8 @@ export class WeatherSystem {
           ? 0.0052
           : this.weather === 'heavy_rain'
           ? 0.0024
+          : this.weather === 'snow'
+          ? 0.0018
           : 0.00145;
       this.scene.fog = new THREE.FogExp2(hazeColor, fogDensity);
     }
@@ -386,6 +437,7 @@ export class WeatherSystem {
     this.bakeSkyEnvironment(turbidity, rayleigh, this.sunDirection, !isDaytime);
 
     this.rainPoints.visible = this.isRaining();
+    this.snowPoints.visible = this.isSnowing();
     void this.renderer;
   }
 
@@ -411,17 +463,36 @@ export class WeatherSystem {
       }
     }
 
-    if (!this.rainPoints.visible) return;
-    const speed = this.weather === 'heavy_rain' ? 42 : 28;
-    for (let i = 0; i < this.rainCount; i++) {
-      let y = this.rainPositions[i * 3 + 1] - speed * dt;
-      if (y < 0) {
-        y = 42;
-        this.rainPositions[i * 3] = focusPos.x + (Math.random() - 0.5) * 120;
-        this.rainPositions[i * 3 + 2] = focusPos.z + (Math.random() - 0.5) * 120;
+    if (this.rainPoints.visible) {
+      const speed = this.weather === 'heavy_rain' ? 42 : 28;
+      for (let i = 0; i < this.rainCount; i++) {
+        let y = this.rainPositions[i * 3 + 1] - speed * dt;
+        if (y < 0) {
+          y = 42;
+          this.rainPositions[i * 3] = focusPos.x + (Math.random() - 0.5) * 120;
+          this.rainPositions[i * 3 + 2] = focusPos.z + (Math.random() - 0.5) * 120;
+        }
+        this.rainPositions[i * 3 + 1] = y;
       }
-      this.rainPositions[i * 3 + 1] = y;
+      this.rainPoints.geometry.attributes.position.needsUpdate = true;
     }
-    this.rainPoints.geometry.attributes.position.needsUpdate = true;
+
+    if (this.snowPoints.visible) {
+      this.snowTime += dt;
+      for (let i = 0; i < this.snowCount; i++) {
+        let y = this.snowPositions[i * 3 + 1] - 4.8 * dt;
+        let x = this.snowPositions[i * 3] + Math.sin(this.snowTime * 1.4 + i) * 1.6 * dt;
+        let z = this.snowPositions[i * 3 + 2] + Math.cos(this.snowTime * 1.1 + i * 0.7) * 1.3 * dt;
+        if (y < 0 || Math.abs(x - focusPos.x) > 65 || Math.abs(z - focusPos.z) > 65) {
+          y = 32 + Math.random() * 8;
+          x = focusPos.x + (Math.random() - 0.5) * 120;
+          z = focusPos.z + (Math.random() - 0.5) * 120;
+        }
+        this.snowPositions[i * 3] = x;
+        this.snowPositions[i * 3 + 1] = y;
+        this.snowPositions[i * 3 + 2] = z;
+      }
+      this.snowPoints.geometry.attributes.position.needsUpdate = true;
+    }
   }
 }
