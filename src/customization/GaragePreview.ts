@@ -276,14 +276,14 @@ export class GarageShowroom {
     stand.add(standBase, standBack, standScreen);
     this.group.add(stand);
 
-    // 8. Studio Automotive Launch Lighting Rig (targets anchored inside garage group so lights aim cleanly at turntable!)
-    const studioHemi = new THREE.HemisphereLight(0xe2e8f0, 0x1b202b, 0.52);
+    // 8. Bright AAA Studio Automotive Launch Lighting Rig (matches race-track sunlight vibrancy & paint richness!)
+    const studioHemi = new THREE.HemisphereLight(0xf1f6ff, 0x262c38, 0.72);
 
     const lightTarget = new THREE.Object3D();
     lightTarget.position.set(0, 0.55, 0);
     this.group.add(lightTarget);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf2, 2.35);
+    const keyLight = new THREE.DirectionalLight(0xfff9ee, 4.35);
     keyLight.position.set(4.4, 6.2, 4.8);
     keyLight.target = lightTarget;
     keyLight.castShadow = true;
@@ -296,16 +296,16 @@ export class GarageShowroom {
     keyLight.shadow.camera.bottom = -5;
     keyLight.shadow.bias = -0.0005;
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
+    const fillLight = new THREE.DirectionalLight(0xd4e8ff, 1.55);
     fillLight.position.set(-5.8, 3.4, 2.8);
     fillLight.target = lightTarget;
 
-    const rimLight = new THREE.DirectionalLight(0xf8fafc, 1.25);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 1.85);
     rimLight.position.set(-2.2, 3.8, -6.2);
     rimLight.target = lightTarget;
 
-    const overheadSoft = new THREE.PointLight(0xf8fafc, 1.65, 18, 1.4);
-    overheadSoft.position.set(0, 4.5, 0);
+    const overheadSoft = new THREE.PointLight(0xfffdf8, 3.2, 20, 1.2);
+    overheadSoft.position.set(0, 4.4, 0);
 
     this.group.add(studioHemi, keyLight, fillLight, rimLight, overheadSoft);
   }

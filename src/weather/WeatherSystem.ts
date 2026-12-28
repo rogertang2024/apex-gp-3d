@@ -208,9 +208,9 @@ export class WeatherSystem {
       this.scene.fog = null;
       this.scene.background = new THREE.Color(0x0d1320);
       this.scene.environment = this.studioEnvTexture;
-      this.scene.environmentIntensity = 0.95;
+      this.scene.environmentIntensity = 1.18;
       this.sunLight.intensity = 0.0;
-      this.hemiLight.intensity = 0.15;
+      this.hemiLight.intensity = 0.26;
     }
   }
 
