@@ -1291,6 +1291,15 @@ html, body, #app {
   border-color: #ffffff;
 }
 
+/* Always move the volume dial away from the bottom-right GAS button whenever touch controls are visible */
+#app.in-race.has-touch .volume-dial-widget {
+  bottom: auto;
+  top: 56px;
+  right: 12px;
+  transform: scale(0.84);
+  transform-origin: top right;
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   .top-nav {
     overflow-x: auto;

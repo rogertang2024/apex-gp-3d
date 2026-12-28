@@ -3282,6 +3282,7 @@ function initTouchControls(): void {
         window.matchMedia?.('(pointer: coarse)').matches ||
         window.innerWidth <= 900));
   container.classList.toggle('hidden', !isTouchDevice);
+  document.getElementById('app')?.classList.toggle('has-touch', isTouchDevice);
 
   const bindHold = (
     id: string,
