@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { CircuitBuildResult, TRACK_SAMPLES } from '../tracks/CircuitBuilder';
 import {
+  createBrakeMarkerTexture,
   createCloudPuffTexture,
   createConcreteWallTexture,
   createPitBuildingFacadeTexture,
   createSkyscraperFacadeTexture,
+  createSponsorBannerTexture,
 } from '../utils/textures';
 
 export interface EnvironmentController {
@@ -275,17 +277,24 @@ export function buildEnvironment(
       }
     }
 
+    const fasciaMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.58, metalness: 0.35 });
     for (let col = -1; col <= 1; col++) {
       const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 9.2, 8), steelMat);
       pillar.position.set(11.4, 4.6, col * (cfg.length * 0.42));
       pillar.castShadow = true;
       group.add(pillar);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.45, 8), concreteMat);
+      collar.position.set(11.4, 0.22, col * (cfg.length * 0.42));
+      group.add(collar);
     }
     const roof = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.45, cfg.length + 2), roofMat);
     roof.position.set(6.4, 9.2, 0);
     roof.rotation.z = -0.06;
     roof.castShadow = true;
     group.add(roof);
+    const frontFascia = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.62, cfg.length + 2.1), fasciaMat);
+    frontFascia.position.set(-1.35, 9.66, 0);
+    group.add(frontFascia);
     scene.add(group);
   }
 
@@ -943,6 +952,156 @@ export function buildEnvironment(
       baseSprites,
       topSprites,
     });
+  }
+
+  // Track Realism Pack: 150m / 100m / 50m brake boards, stacked corner tire walls & sponsor banners
+  const segLengths = new Float32Array(TRACK_SAMPLES);
+  for (let i = 0; i < TRACK_SAMPLES; i++) {
+    segLengths[i] = pts[i].pos.distanceTo(pts[(i + 1) % TRACK_SAMPLES].pos) || 1;
+  }
+  const stepBackMeters = (startIdx: number, meters: number): number => {
+    let acc = 0;
+    let idx = startIdx;
+    for (let guard = 0; guard < 180 && acc < meters; guard++) {
+      idx = (idx - 1 + TRACK_SAMPLES) % TRACK_SAMPLES;
+      acc += segLengths[idx];
+    }
+    return idx;
+  };
+
+  // Detect sharp corner peaks for braking markers and stacked tire walls
+  const cornerPeaks: { idx: number; side: number; curv: number }[] = [];
+  for (let i = 0; i < TRACK_SAMPLES; i++) {
+    const absC = Math.abs(pts[i].curvature);
+    if (absC < 0.0085) continue;
+    let isPeak = true;
+    for (let o = -18; o <= 18; o++) {
+      if (o === 0) continue;
+      if (Math.abs(pts[(i + o + TRACK_SAMPLES) % TRACK_SAMPLES].curvature) > absC) {
+        isPeak = false;
+        break;
+      }
+    }
+    if (isPeak && !cornerPeaks.some((pk) => {
+      const d = Math.abs(pk.idx - i);
+      return Math.min(d, TRACK_SAMPLES - d) < 42;
+    })) {
+      cornerPeaks.push({ idx: i, side: pts[i].curvature > 0 ? -1 : 1, curv: absC });
+    }
+  }
+
+  const brakeBoardMats: Record<150 | 100 | 50, THREE.MeshStandardMaterial> = {
+    150: new THREE.MeshStandardMaterial({ map: createBrakeMarkerTexture(150), roughness: 0.58, metalness: 0.08 }),
+    100: new THREE.MeshStandardMaterial({ map: createBrakeMarkerTexture(100), roughness: 0.58, metalness: 0.08 }),
+    50: new THREE.MeshStandardMaterial({ map: createBrakeMarkerTexture(50), roughness: 0.58, metalness: 0.08 }),
+  };
+  const boardBackMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.35 });
+  const boardGeo = new THREE.BoxGeometry(1.55, 1.15, 0.08);
+  const boardMats = [boardBackMat, boardBackMat, boardBackMat, boardBackMat, brakeBoardMats[100], boardBackMat];
+  const postGeo = new THREE.CylinderGeometry(0.05, 0.055, 1.75, 6);
+
+  for (const pk of cornerPeaks) {
+    // Place 150 / 100 / 50 boards on the outside of the upcoming turn
+    const outerSide = pk.side;
+    for (const distM of [150, 100, 50] as const) {
+      const bIdx = stepBackMeters(pk.idx, distM);
+      if (circuit.isInsideRepairOpening(bIdx, outerSide)) continue;
+      const bp = pts[bIdx];
+      const pos = bp.pos.clone().addScaledVector(bp.normal, outerSide * 12.25);
+      if (!isClearOfTrack(pos.x, pos.z, 11.2)) continue;
+      const boardGroup = new THREE.Group();
+      boardGroup.position.set(pos.x, 0, pos.z);
+      // Face oncoming traffic (opposite of track tangent), slightly angled inward
+      const faceYaw = Math.atan2(-bp.tangent.x, -bp.tangent.z) - outerSide * 0.14;
+      boardGroup.rotation.y = faceYaw;
+
+      const mats = boardMats.slice();
+      mats[4] = brakeBoardMats[distM];
+      const panel = new THREE.Mesh(boardGeo, mats);
+      panel.position.y = 1.68;
+      panel.castShadow = true;
+      boardGroup.add(panel);
+
+      const postL = new THREE.Mesh(postGeo, steelMat);
+      postL.position.set(-0.56, 0.88, 0);
+      const postR = new THREE.Mesh(postGeo, steelMat);
+      postR.position.set(0.56, 0.88, 0);
+      boardGroup.add(postL, postR);
+      scene.add(boardGroup);
+    }
+  }
+
+  // Stacked rubber tire walls cleanly tucked outside barriers on sharp corner exits
+  const tireStackGeo = new THREE.TorusGeometry(0.36, 0.15, 7, 14);
+  tireStackGeo.rotateX(Math.PI / 2);
+  const tireStackMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.90, metalness: 0.04 });
+  const tireMatrices: THREE.Matrix4[] = [];
+  const tireColors: THREE.Color[] = [];
+  const tirePalette = [new THREE.Color(0xdc2626), new THREE.Color(0xf1f5f9), new THREE.Color(0x18181b)];
+  const tDummy = new THREE.Object3D();
+
+  for (const pk of cornerPeaks) {
+    const outerSide = pk.side;
+    for (let offset = -12; offset <= 16; offset += 2) {
+      const sIdx = (pk.idx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
+      if (circuit.isInsideRepairOpening(sIdx, outerSide)) continue;
+      const tp = pts[sIdx];
+      const pos = tp.pos.clone().addScaledVector(tp.normal, outerSide * 12.18);
+      if (!isClearOfTrack(pos.x, pos.z, 11.4)) continue;
+      const stackColor = tirePalette[Math.floor((offset + 12) / 4) % tirePalette.length];
+      for (let h = 0; h < 3; h++) {
+        tDummy.position.set(pos.x, 0.16 + h * 0.30, pos.z);
+        tDummy.rotation.set(0, Math.sin(sIdx * 1.7 + h) * 0.25, 0);
+        tDummy.scale.set(1, 1, 1);
+        tDummy.updateMatrix();
+        tireMatrices.push(tDummy.matrix.clone());
+        tireColors.push(stackColor);
+      }
+    }
+  }
+  if (tireMatrices.length > 0) {
+    const tireWallInst = new THREE.InstancedMesh(tireStackGeo, tireStackMat, tireMatrices.length);
+    for (let i = 0; i < tireMatrices.length; i++) {
+      tireWallInst.setMatrixAt(i, tireMatrices[i]);
+      tireWallInst.setColorAt(i, tireColors[i]);
+    }
+    tireWallInst.castShadow = true;
+    tireWallInst.receiveShadow = true;
+    if (tireWallInst.instanceColor) tireWallInst.instanceColor.needsUpdate = true;
+    scene.add(tireWallInst);
+  }
+
+  // Trackside sponsor wall banners mounted cleanly along straight barrier faces
+  const sponsorDefs = [
+    { brand: 'APEX GP', sub: 'WORLD CHAMPIONSHIP', bg: '#0f172a', accent: '#ef4444', fg: '#f8fafc' },
+    { brand: 'VELOCE', sub: 'MOTORSPORT FUEL', bg: '#1e293b', accent: '#f59e0b', fg: '#fef3c7' },
+    { brand: 'AERO·X', sub: 'CARBON SYSTEMS', bg: '#0b192c', accent: '#38bdf8', fg: '#e0f2fe' },
+    { brand: 'CHRONO', sub: 'OFFICIAL TIMING', bg: '#111827', accent: '#22c55e', fg: '#f0fdf4' },
+    { brand: 'TORQUE', sub: 'POWERTRAIN TECH', bg: '#1f2937', accent: '#fb7185', fg: '#fff1f2' },
+  ];
+  const sponsorMats = sponsorDefs.map(
+    (s) =>
+      new THREE.MeshStandardMaterial({
+        map: createSponsorBannerTexture(s.brand, s.sub, s.bg, s.accent, s.fg),
+        roughness: 0.48,
+        metalness: 0.08,
+      })
+  );
+  const bannerGeo = new THREE.PlaneGeometry(7.2, 1.55);
+  let bannerIdx = 0;
+  for (let i = 0; i < TRACK_SAMPLES; i += 28) {
+    if (Math.abs(pts[i].curvature) > 0.0042) continue;
+    for (const side of [1, -1] as const) {
+      if (circuit.isInsideRepairOpening(i, side)) continue;
+      if ((i + (side > 0 ? 14 : 0)) % 56 !== 0) continue;
+      const bp = pts[i];
+      const pos = bp.pos.clone().addScaledVector(bp.normal, side * 11.24);
+      const banner = new THREE.Mesh(bannerGeo, sponsorMats[bannerIdx % sponsorMats.length]);
+      banner.position.set(pos.x, 1.25, pos.z);
+      banner.rotation.y = Math.atan2(-bp.normal.x * side, -bp.normal.z * side);
+      scene.add(banner);
+      bannerIdx++;
+    }
   }
 
   function update(timeSec: number, playerPos: THREE.Vector3, nightMode: boolean, cloudCover = 0): void {

@@ -245,25 +245,43 @@ function attachBodyLiveryShader(
          varying vec3 vRestNormal;
          varying float vDentAmount;
 
+         float dmgHash2(vec2 p) {
+           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+         }
+         float dmgNoise2(vec2 p) {
+           vec2 i = floor(p);
+           vec2 f = fract(p);
+           vec2 u = f * f * (3.0 - 2.0 * f);
+           return mix(
+             mix(dmgHash2(i), dmgHash2(i + vec2(1.0, 0.0)), u.x),
+             mix(dmgHash2(i + vec2(0.0, 1.0)), dmgHash2(i + vec2(1.0, 1.0)), u.x),
+             u.y
+           );
+         }
+
          float computeBodyDentMeters(vec3 restP) {
+           // Broad, organic localized impact crush zones (zero repeating sine waves)
            float sideDent = 0.0;
-           if (restP.x > -1.4 && restP.x < 1.9 && restP.y > 0.08) {
-             float dentWave = sin(restP.x * 5.8 + 0.7) * cos(restP.z * 7.4 - 0.4)
-               + 0.5 * sin(restP.x * 13.0 - restP.y * 11.0);
-             float sideMask = smoothstep(0.16, 0.42, abs(restP.z)) + smoothstep(0.45, 0.78, restP.y) * 0.6;
-             sideDent = max(0.0, dentWave * 0.55 + 0.35) * sideMask * uBodyDmg * 0.085;
+           if (restP.x > -1.25 && restP.x < 1.55 && restP.y > 0.10) {
+             float sideMask = smoothstep(0.24, 0.52, abs(restP.z));
+             float patchA = exp(-pow((restP.x + 0.18) / 0.52, 2.0)) * exp(-pow((restP.y - 0.34) / 0.28, 2.0));
+             float patchB = exp(-pow((restP.x - 0.62) / 0.45, 2.0)) * exp(-pow((restP.y - 0.38) / 0.24, 2.0));
+             float organic = 0.65 + 0.55 * dmgNoise2(restP.xz * 2.4 + vec2(1.7, 3.1));
+             sideDent = max(patchA, patchB * 0.72) * sideMask * uBodyDmg * 0.068 * organic;
            }
            float noseDent = 0.0;
-           if (restP.x < -1.15) {
-             float noseFrac = clamp((-1.15 - restP.x) / 1.75, 0.0, 1.0);
-             float wrinkle = 0.65 + 0.35 * sin(restP.x * 16.0);
-             noseDent = uFrontDmg * noseFrac * 0.11 * wrinkle;
+           if (restP.x < -1.35) {
+             float noseFrac = clamp((-1.35 - restP.x) / 1.55, 0.0, 1.0);
+             float noseCurve = noseFrac * noseFrac;
+             float organic = 0.78 + 0.42 * dmgNoise2(restP.zy * 3.1 + vec2(4.2, 0.9));
+             noseDent = uFrontDmg * noseCurve * 0.105 * organic;
            }
            float tailDent = 0.0;
-           if (restP.x > 0.55) {
-             float tailFrac = clamp((restP.x - 0.55) / 1.65, 0.0, 1.0);
-             float buckle = 0.65 + 0.35 * cos(restP.x * 14.0 + restP.y * 9.0);
-             tailDent = max(uRearDmg, uBodyDmg * 0.65) * tailFrac * 0.075 * buckle;
+           if (restP.x > 0.75) {
+             float tailFrac = clamp((restP.x - 0.75) / 1.45, 0.0, 1.0);
+             float tailCurve = tailFrac * tailFrac;
+             float organic = 0.75 + 0.40 * dmgNoise2(restP.zy * 2.8 + vec2(7.3, 2.4));
+             tailDent = max(uRearDmg, uBodyDmg * 0.50) * tailCurve * 0.064 * organic;
            }
            return sideDent + noseDent + tailDent;
          }`
@@ -273,14 +291,12 @@ function attachBodyLiveryShader(
         `#include <beginnormal_vertex>
          vec3 _restPForN = (uRest * vec4(position, 1.0)).xyz;
          float _dentForN = computeBodyDentMeters(_restPForN);
-         if (_dentForN > 0.001) {
+         if (_dentForN > 0.002) {
+           // Gentle broad crease shift using smooth noise instead of corduroy sine ripples
+           float nA = dmgNoise2(_restPForN.xz * 2.6 + vec2(2.1, 5.4)) - 0.5;
+           float nB = dmgNoise2(_restPForN.xy * 3.1 + vec2(8.3, 1.7)) - 0.5;
            objectNormal = normalize(
-             objectNormal +
-             vec3(
-               sin(_restPForN.x * 19.0),
-               cos(_restPForN.y * 23.0),
-               sin(_restPForN.z * 21.0)
-             ) * clamp(_dentForN * 4.2, 0.0, 0.55)
+             objectNormal + vec3(nA * 0.35, nB * 0.25, -nA * 0.30) * clamp(_dentForN * 3.8, 0.0, 0.36)
            );
          }`
       )
@@ -292,15 +308,16 @@ function attachBodyLiveryShader(
          float totalDentMeters = computeBodyDentMeters(restP);
          if (totalDentMeters > 0.001) {
            transformed -= normalize(normal) * (totalDentMeters / meshScale);
-           if (restP.x < -1.15) {
-             float noseFracW = clamp((-1.15 - restP.x) / 1.75, 0.0, 1.0);
-             transformed.z += (sin(restP.x * 16.0) * 0.035 * uFrontDmg * noseFracW) / meshScale;
-             transformed.y -= (0.028 * uFrontDmg * noseFracW) / meshScale;
+           if (restP.x < -1.35) {
+             float noseFracW = clamp((-1.35 - restP.x) / 1.55, 0.0, 1.0);
+             float noseCurveW = noseFracW * noseFracW;
+             transformed.x += (0.045 * uFrontDmg * noseCurveW) / meshScale;
+             transformed.y -= (0.022 * uFrontDmg * noseCurveW) / meshScale;
            }
          }
          vRestPos = restP;
          vRestNormal = normalize(mat3(uRest) * objectNormal);
-         vDentAmount = clamp(totalDentMeters * 10.0, 0.0, 1.0);`
+         vDentAmount = clamp(totalDentMeters * 9.5, 0.0, 1.0);`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -317,7 +334,31 @@ function attachBodyLiveryShader(
          uniform float uBodyDmg;
          varying vec3 vRestPos;
          varying vec3 vRestNormal;
-         varying float vDentAmount;`
+         varying float vDentAmount;
+
+         float dmgHash2f(vec2 p) {
+           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+         }
+         float dmgNoise2f(vec2 p) {
+           vec2 i = floor(p);
+           vec2 f = fract(p);
+           vec2 u = f * f * (3.0 - 2.0 * f);
+           return mix(
+             mix(dmgHash2f(i), dmgHash2f(i + vec2(1.0, 0.0)), u.x),
+             mix(dmgHash2f(i + vec2(0.0, 1.0)), dmgHash2f(i + vec2(1.0, 1.0)), u.x),
+             u.y
+           );
+         }
+         float dmgFbm(vec2 p) {
+           float v = 0.0;
+           float a = 0.5;
+           for (int i = 0; i < 4; i++) {
+             v += a * dmgNoise2f(p);
+             p = p * 2.07 + vec2(1.9, 7.3);
+             a *= 0.5;
+           }
+           return v;
+         }`
       )
       .replace(
         '#include <color_fragment>',
@@ -372,70 +413,77 @@ function attachBodyLiveryShader(
          float louverSlits = smoothstep(0.68, 0.88, sin(vRestPos.x * 78.0)) * louverZone;
          float detailDarken = 1.0 - max(max(seamNose, seamCover) * 0.44, louverSlits * 0.56);
 
-         // High-contrast collision gouges, metallic scratches & thermal soot / fire scorch
+         // Realistic localized impact damage: matte exposed carbon scuffs, jagged primer edges & organic soot (zero stripes)
          float totalDmg = clamp(uFrontDmg * 0.42 + uRearDmg * 0.26 + uBodyDmg * 0.32, 0.0, 1.0);
-         float surfDmg = max(
-           uBodyDmg,
-           max(
-             uFrontDmg * (1.0 - smoothstep(-2.8, -0.8, vRestPos.x)),
-             uRearDmg * smoothstep(0.3, 1.9, vRestPos.x)
-           )
-         );
-         if (surfDmg > 0.03) {
-           float streak = sin(vRestPos.y * 88.0 + sin(vRestPos.x * 9.0) * 3.5) * cos(vRestPos.x * 14.0 + vRestPos.z * 26.0);
-           float hitZone = clamp(
-             smoothstep(0.22, 0.58, absZ) +
-             (1.0 - smoothstep(-2.8, -1.1, vRestPos.x)) * 0.9 +
-             smoothstep(0.45, 1.9, vRestPos.x) * 0.7 +
-             vDentAmount * 0.8,
-             0.0,
-             1.0
-           );
-           float gougeMask = smoothstep(0.25, 0.68, streak * 0.5 + 0.5) * hitZone * clamp(surfDmg * 1.25, 0.0, 0.95);
-           paintCol = mix(paintCol, vec3(0.05, 0.055, 0.068), gougeMask);
+         float frontHit = (1.0 - smoothstep(-2.65, -0.95, vRestPos.x)) * uFrontDmg;
+         float rearHit = smoothstep(0.55, 1.95, vRestPos.x) * uRearDmg;
+         float sideHit = smoothstep(0.26, 0.54, absZ) * smoothstep(-1.15, -0.35, vRestPos.x)
+           * (1.0 - smoothstep(0.85, 1.35, vRestPos.x)) * uBodyDmg;
+         float hitZone = clamp(max(max(frontHit, rearHit), sideHit * 0.92) + vDentAmount * 0.45, 0.0, 1.0);
+         float dmgRoughAdd = 0.0;
 
-           // Bright metallic silver/white paint scratches (reads strongly on dark liveries)
-           float silverScratch = smoothstep(0.80, 0.94, abs(sin(vRestPos.y * 135.0 + vRestPos.x * 18.0)))
-             * hitZone * smoothstep(0.10, 0.65, surfDmg);
-           paintCol = mix(paintCol, vec3(0.86, 0.89, 0.94), silverScratch * 0.88);
+         if (hitZone > 0.04) {
+           float scrapeNoise = dmgFbm(vec2(vRestPos.x * 3.4, vRestPos.y * 8.2 + vRestPos.z * 4.5));
+           float fineScuff = dmgFbm(vec2(vRestPos.x * 6.5 + 4.1, vRestPos.z * 11.0 + vRestPos.y * 5.0));
+           // Exposed dark matte carbon composite patches where paint sheared away
+           float carbonMask = smoothstep(0.50 - hitZone * 0.24, 0.72 - hitZone * 0.14, scrapeNoise)
+             * smoothstep(0.14, 0.65, hitZone);
+           vec3 rawCarbon = vec3(0.055, 0.060, 0.072);
+           // Subtle fine carbon weave inside exposed patches
+           float weave = 0.90 + 0.20 * step(0.5, fract((vRestPos.x + vRestPos.z) * 42.0));
+           paintCol = mix(paintCol, rawCarbon * weave, carbonMask * 0.92);
+
+           // Thin matte-gray primer rim right along chipped paint edges (no bright silver zebra stripes)
+           float primerEdge = smoothstep(0.42 - hitZone * 0.22, 0.49 - hitZone * 0.22, scrapeNoise)
+             * (1.0 - smoothstep(0.50 - hitZone * 0.24, 0.56 - hitZone * 0.24, scrapeNoise))
+             * smoothstep(0.16, 0.55, hitZone);
+           paintCol = mix(paintCol, vec3(0.46, 0.48, 0.51), primerEdge * 0.75);
+
+           // Sparse horizontal brush scuffs on the side/nose from barrier contact
+           float brush = smoothstep(0.68, 0.86, dmgNoise2f(vec2(vRestPos.x * 2.1, vRestPos.y * 28.0 + fineScuff * 2.2)))
+             * hitZone * smoothstep(0.18, 0.62, hitZone);
+           paintCol = mix(paintCol, vec3(0.18, 0.19, 0.21), brush * 0.45);
+           dmgRoughAdd = max(dmgRoughAdd, max(carbonMask, primerEdge * 0.65));
          }
 
          if (totalDmg > 0.28) {
-           float frontScorch = (1.0 - smoothstep(-2.65, -0.70, vRestPos.x))
-             * smoothstep(0.10, 0.28, vRestPos.y)
-             * smoothstep(0.22, 0.72, uFrontDmg);
-           float sideScorch = smoothstep(-1.05, -0.35, vRestPos.x)
-             * (1.0 - smoothstep(0.55, 1.10, vRestPos.x))
-             * smoothstep(0.22, 0.46, absZ)
-             * smoothstep(0.38, 0.88, uBodyDmg) * 0.65;
+           float sootNoise = dmgFbm(vRestPos.xz * 2.8 + vec2(vRestPos.y * 2.4, 3.7));
+           float frontScorch = (1.0 - smoothstep(-2.65, -0.80, vRestPos.x))
+             * smoothstep(0.08, 0.26, vRestPos.y)
+             * smoothstep(0.24, 0.74, uFrontDmg);
+           float sideScorch = smoothstep(-0.95, -0.25, vRestPos.x)
+             * (1.0 - smoothstep(0.55, 1.15, vRestPos.x))
+             * smoothstep(0.24, 0.48, absZ)
+             * smoothstep(0.40, 0.90, uBodyDmg) * 0.60;
            float rearDominance = clamp((uRearDmg - uFrontDmg * 0.55) * 1.8, 0.0, 1.0);
-           float rearScorch = smoothstep(0.15, 0.65, vRestPos.x)
+           float rearScorch = smoothstep(0.25, 0.70, vRestPos.x)
              * (1.0 - smoothstep(1.55, 2.05, vRestPos.x))
-             * smoothstep(0.22, 0.52, vRestPos.y)
+             * smoothstep(0.22, 0.50, vRestPos.y)
              * rearDominance;
            float sootZone = clamp(max(frontScorch, max(sideScorch, rearScorch)), 0.0, 1.0);
-           float soot = sootZone * smoothstep(0.28, 0.76, totalDmg);
-           paintCol = mix(paintCol, vec3(0.025, 0.025, 0.03), soot * 0.90);
+           float soot = sootZone * smoothstep(0.28, 0.74, totalDmg) * smoothstep(0.24, 0.68, sootNoise);
+           paintCol = mix(paintCol, vec3(0.025, 0.026, 0.030), soot * 0.88);
+           dmgRoughAdd = max(dmgRoughAdd, soot * 0.92);
 
-           // Glowing ember burn cracks on the damaged zone when car is on fire
-           float crackPattern = sin(vRestPos.x * 28.0 + sin(vRestPos.y * 34.0 + vRestPos.z * 22.0) * 2.2) * 0.5 + 0.5;
-           float fireBurn = sootZone * smoothstep(0.82, 0.92, totalDmg) * smoothstep(0.58, 0.90, crackPattern);
-           paintCol = mix(paintCol, vec3(2.1, 0.48, 0.06), fireBurn);
+           // Organic blotchy ember hotspots only inside the deepest scorched tip when on fire
+           float hotSpot = smoothstep(0.68, 0.88, dmgFbm(vRestPos.xz * 5.2 + vec2(9.1, vRestPos.y * 6.0)));
+           float fireBurn = sootZone * smoothstep(0.84, 0.95, totalDmg) * hotSpot * 0.65;
+           paintCol = mix(paintCol, vec3(1.55, 0.36, 0.05), fireBurn);
          }
 
          // Sculpted cavity / floor undercut ambient occlusion to eliminate flat plastic look
          float underAO = mix(0.66, 1.0, smoothstep(0.03, 0.29, vRestPos.y));
          float downwardAO = mix(0.78, 1.0, smoothstep(-0.55, 0.15, rn.y));
-         float dentCreaseAO = 1.0 - vDentAmount * 0.32;
+         float dentCreaseAO = 1.0 - vDentAmount * 0.26;
          diffuseColor.rgb = paintCol * underAO * downwardAO * detailDarken * dentCreaseAO;`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-         roughnessFactor = mix(roughnessFactor, 0.90, clamp(vDentAmount * 0.7 + uBodyDmg * 0.55, 0.0, 0.92));`
+         roughnessFactor = mix(roughnessFactor, 0.92, clamp(vDentAmount * 0.55 + uBodyDmg * 0.45, 0.0, 0.92));`
       );
   };
-  mat.customProgramCacheKey = () => 'apexgp-body-livery-v8';
+  mat.customProgramCacheKey = () => 'apexgp-body-livery-v9';
 }
 
 interface RearWingShaderUniforms {

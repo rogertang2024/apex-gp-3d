@@ -1684,3 +1684,104 @@ export function createRepairBaySignTexture(): THREE.CanvasTexture {
   tex.anisotropy = 8;
   return tex;
 }
+
+/**
+ * High-contrast F1 braking distance marker board (150m / 100m / 50m).
+ */
+export function createBrakeMarkerTexture(meters: 150 | 100 | 50): THREE.CanvasTexture {
+  const w = 256;
+  const h = 192;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f4f6f8';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle weather grime specks
+  for (let i = 0; i < 450; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(15,23,42,0.04)' : 'rgba(120,113,108,0.04)';
+    ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+
+  // Crisp motorsport frame border
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  // Red corner accent bar at top
+  ctx.fillStyle = meters === 50 ? '#dc2626' : meters === 100 ? '#ea580c' : '#0f172a';
+  ctx.fillRect(13, 13, w - 26, 20);
+
+  ctx.fillStyle = '#0b0f19';
+  ctx.font = '900 104px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(meters), w * 0.5, h * 0.60);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Trackside barrier sponsor banner texture for straightaways.
+ */
+export function createSponsorBannerTexture(
+  brand: string,
+  sub: string,
+  bg: string,
+  accent: string,
+  fg: string
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 112;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal motorsport stripe accent
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(54, 0);
+  ctx.lineTo(28, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w - 28, 0);
+  ctx.lineTo(w, 0);
+  ctx.lineTo(w, h);
+  ctx.lineTo(w - 54, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle horizontal seam & sheen
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillRect(0, 0, w, h * 0.36);
+
+  ctx.fillStyle = fg;
+  ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brand, w * 0.5, sub ? h * 0.43 : h * 0.52);
+
+  if (sub) {
+    ctx.fillStyle = accent;
+    ctx.font = '700 18px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(sub, w * 0.5, h * 0.78);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}

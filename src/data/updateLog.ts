@@ -11,6 +11,14 @@ export interface UpdateLogDay {
  */
 export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
   {
+    date: '2026-12-28',
+    label: 'December 28, 2026',
+    updates: [
+      'Replaced wavy sine-wave car damage with realistic localized impact crumpling, exposed matte carbon-composite scuffs, subtle primer edge chips, and organic blotchy soot/ember scoring (zero repeating stripes).',
+      'Added Track Realism Pack: 150m / 100m / 50m corner braking marker boards, darkened rubbered braking zones on asphalt, stacked red/white/black corner tire walls, straightaway sponsor wall banners, and grandstand roof fascia & pillar collars.',
+    ],
+  },
+  {
     date: '2026-12-27',
     label: 'December 27, 2026',
     updates: [

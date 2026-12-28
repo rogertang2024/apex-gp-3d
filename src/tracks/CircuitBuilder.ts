@@ -365,6 +365,43 @@ export function buildCircuit(
   grooveMesh.receiveShadow = true;
   scene.add(grooveMesh);
 
+  // Darkened rubbered braking zones on asphalt approaching heavy corners
+  const brakeZoneGeo = buildRibbonMeshData(points, -3.6, 3.6, 0.035).geometry;
+  const bzColors = new Float32Array((TRACK_SAMPLES + 1) * 2 * 4);
+  for (let i = 0; i <= TRACK_SAMPLES; i++) {
+    const idx = i % TRACK_SAMPLES;
+    let maxAheadCurv = 0;
+    for (let look = 2; look <= 22; look += 2) {
+      const c = Math.abs(points[(idx + look) % TRACK_SAMPLES].curvature);
+      if (c > maxAheadCurv) maxAheadCurv = c;
+    }
+    const rubberAlpha = THREE.MathUtils.clamp((maxAheadCurv - 0.0055) / 0.0085, 0, 1) * 0.34;
+    const base = i * 8;
+    for (let s = 0; s < 2; s++) {
+      bzColors[base + s * 4] = 0.035;
+      bzColors[base + s * 4 + 1] = 0.038;
+      bzColors[base + s * 4 + 2] = 0.045;
+      bzColors[base + s * 4 + 3] = rubberAlpha;
+    }
+  }
+  brakeZoneGeo.setAttribute('color', new THREE.BufferAttribute(bzColors, 4));
+  const brakeZoneMesh = new THREE.Mesh(
+    brakeZoneGeo,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.52,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      side: THREE.DoubleSide,
+    })
+  );
+  brakeZoneMesh.receiveShadow = true;
+  scene.add(brakeZoneMesh);
+
   // Wet-road reflection overlay
   const wetOverlayMat = new THREE.MeshStandardMaterial({
     color: 0x111827,
