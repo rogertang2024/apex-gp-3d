@@ -37,6 +37,8 @@ export interface RepairStopCrewMember {
   group: THREE.Group;
   homePos: THREE.Vector3;
   workPos: THREE.Vector3;
+  homeYaw: number;
+  workYaw: number;
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   phase: number;
@@ -773,15 +775,19 @@ export function buildCircuit(
       mg.add(legL, legR, torso, head, visor, leftArm, rightArm);
       const homePos = new THREE.Vector3(cs.hx, 0, cs.hz);
       const workPos = new THREE.Vector3(cs.wx, 0, cs.wz);
+      const homeYaw = Math.atan2(-cs.hx, -cs.hz);
+      const workYaw = Math.atan2(-cs.wx, -cs.wz);
       mg.position.copy(homePos);
-      // Face inward toward the repair box
-      mg.rotation.y = sDir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      // Face inward directly toward the car center (0, 0, 0)
+      mg.rotation.y = homeYaw;
       bayGroup.add(mg);
 
       stop.crew.push({
         group: mg,
         homePos,
         workPos,
+        homeYaw,
+        workYaw,
         leftArm,
         rightArm,
         phase: idx * 1.4,

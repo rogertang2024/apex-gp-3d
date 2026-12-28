@@ -2542,6 +2542,12 @@ function animate(now: number): void {
       for (const cm of stop.crew) {
         const target = isWorking ? cm.workPos : cm.homePos;
         cm.group.position.lerp(target, Math.min(1, dt * (isWorking ? 5.5 : 3.2)));
+        // Always face directly toward the car center (0, 0, 0) in bay-local space
+        const targetYaw = isWorking ? cm.workYaw : cm.homeYaw;
+        let yawDiff = targetYaw - cm.group.rotation.y;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        cm.group.rotation.y += yawDiff * Math.min(1, dt * 10);
         if (isWorking) {
           cm.group.position.y = Math.abs(Math.sin(now * 0.016 + cm.phase)) * 0.08;
           cm.leftArm.rotation.x = -0.85 + Math.sin(now * 0.028 + cm.phase) * 0.45;
