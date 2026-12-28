@@ -104,9 +104,9 @@ export function getPitServiceCosts(
   const missErs = Math.max(0, 100 - Math.max(0, Math.min(100, ersPct)));
 
   return {
-    fuel: missFuel < 1 ? 0 : Math.max(3, Math.round(missFuel * 0.14)),
-    tires: missTire < 1 ? 0 : Math.max(3, Math.round(missTire * 0.15)),
-    repair: missDmg < 1 ? 0 : Math.max(4, Math.round(missDmg * 0.18)),
-    ers: missErs < 1 ? 0 : Math.max(2, Math.round(missErs * 0.08)),
+    fuel: missFuel < 1 ? 0 : Math.max(1, Math.round(missFuel * 0.06)),
+    tires: missTire < 1 ? 0 : Math.max(1, Math.round(missTire * 0.06)),
+    repair: missDmg < 1 ? 0 : Math.max(2, Math.round(missDmg * 0.08)),
+    ers: missErs < 1 ? 0 : Math.max(1, Math.round(missErs * 0.04)),
   };
 }

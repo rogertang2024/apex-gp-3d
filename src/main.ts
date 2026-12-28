@@ -2825,6 +2825,19 @@ function animate(now: number): void {
         towActive = false;
         towTargetStop = null;
         towTruck.setVisible(false);
+        // Grant emergency tow assistance tokens so the player can always afford needed pit stop services
+        const towCosts = getPitServiceCosts(
+          playerVehicle.getFuelPct(),
+          playerVehicle.getTireWearPct(),
+          playerVehicle.getIntegrityPct(),
+          playerVehicle.getErsPct()
+        );
+        const neededTokens = towCosts.fuel + towCosts.tires + towCosts.repair + towCosts.ers;
+        if (neededTokens > 0) {
+          StorageManager.addTokens(neededTokens);
+          updateTokenDisplays();
+          showBroadcastToast('TOW ASSISTANCE', `+${neededTokens} TOK FOR PIT SERVICE`, 'green', 2400);
+        }
         openPitStopMenu(destStop);
       }
     }

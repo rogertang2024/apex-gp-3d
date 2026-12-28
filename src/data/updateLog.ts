@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Lowered pit stop service prices even further (Fuel 1–6 TOK, Tires 1–6 TOK, Repair 2–8 TOK, DRS/ERS 1–4 TOK) and added an emergency Tow Assistance grant that gives you tokens to cover needed pit services whenever you are towed to a pit stop.',
       'Improved frame rate & reduced lag: disabled heavy GTAO pass below Ultra, lowered shadow map to 1024×1024 on Low–High, capped pixel ratio at 1.5×, and simplified skybox cloud FBM from 5 to 3 octaves.',
       'Switched all speed displays across the HUD speedometer, home hero KPIs, garage stats, and tow truck toast from KM/H to MPH.',
       'Improved cornering grip, yaw turn-in authority, and ground-effect downforce while heavily reducing barrier launch lift so cars carve tight turns smoothly without flying off the road.',
