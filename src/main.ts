@@ -1574,6 +1574,8 @@ const startReplayPlayback = () => {
   menuScreen.classList.add('hidden');
   hud.classList.add('hidden');
   replayBar.classList.remove('hidden');
+  particleSystem.clear();
+  fireLight.intensity = 0;
   $<HTMLInputElement>('rep-scrubber').max = String(replayRecorder.getFrameCount() - 1);
 };
 $('btn-launch-replay').addEventListener('click', startReplayPlayback);
@@ -2839,11 +2841,39 @@ function animate(now: number): void {
           }
         }
 
-        // Replay recording
+        // Replay recording (store exact damage & visual chassis height so replay matches live race)
         replayRecorder.record(dt, raceElapsedSec, [
-          { id: 'player', px: t.x, py: t.y, pz: t.z, qx: r.x, qy: r.y, qz: r.z, qw: r.w, steer: telemetry.steerAngle, wheelRot: telemetry.wheelRotations[0], speedKmh: telemetry.speedKmh },
+          {
+            id: 'player',
+            px: pVec.x,
+            py: pVec.y,
+            pz: pVec.z,
+            qx: pQuat.x,
+            qy: pQuat.y,
+            qz: pQuat.z,
+            qw: pQuat.w,
+            steer: telemetry.steerAngle,
+            wheelRot: telemetry.wheelRotations[0],
+            speedKmh: telemetry.speedKmh,
+            frontDmg: telemetry.frontWingDamage,
+            rearDmg: telemetry.rearWingDamage,
+            bodyDmg: telemetry.chassisDamage,
+          },
           ...aiRacers.map((a) => ({
-            id: a.id, px: a.position.x, py: a.position.y, pz: a.position.z, qx: a.quaternion.x, qy: a.quaternion.y, qz: a.quaternion.z, qw: a.quaternion.w, steer: 0, wheelRot: a.wheelSpin, speedKmh: Math.round(a.speedMs * 3.6),
+            id: a.id,
+            px: a.position.x,
+            py: a.position.y,
+            pz: a.position.z,
+            qx: a.quaternion.x,
+            qy: a.quaternion.y,
+            qz: a.quaternion.z,
+            qw: a.quaternion.w,
+            steer: 0,
+            wheelRot: a.wheelSpin,
+            speedKmh: Math.round(a.speedMs * 3.6),
+            frontDmg: a.frontDamage,
+            rearDmg: a.rearDamage,
+            bodyDmg: a.bodyDamage,
           })),
         ]);
       }
@@ -2969,18 +2999,79 @@ function animate(now: number): void {
     }
     const frame = replayRecorder.getFrameAt(replayIndex);
     if (frame && frame.cars.length > 0) {
+      const syncReplayCar = (
+        vis: FormulaCarVisuals,
+        cf: (typeof frame.cars)[number],
+        emitFx: boolean,
+        isPlayerCar: boolean
+      ) => {
+        const pos = new THREE.Vector3(cf.px, cf.py, cf.pz);
+        const quat = new THREE.Quaternion(cf.qx, cf.qy, cf.qz, cf.qw);
+        const fDmg = cf.frontDmg ?? 0;
+        const rDmg = cf.rearDmg ?? 0;
+        const bDmg = cf.bodyDmg ?? 0;
+        vis.root.position.copy(pos);
+        vis.root.quaternion.copy(quat);
+        const yawOnly = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
+        vis.contactShadow.position.set(pos.x, 0.036, pos.z);
+        vis.contactShadow.rotation.set(-Math.PI / 2, 0, yawOnly.y);
+        vis.setDamageState(fDmg, rDmg, bDmg);
+        vis.setWheelBlur(cf.speedKmh);
+        vis.steeringWheel.rotation.z = cf.steer * 2.2;
+        for (let w = 0; w < 4; w++) {
+          const wLocal = vis.wheelRestOffsets[w].clone();
+          const wPos = wLocal.applyQuaternion(quat).add(pos);
+          vis.wheels[w].position.copy(wPos);
+          const steerQ = w < 2 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), cf.steer) : new THREE.Quaternion();
+          const camberQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), vis.wheelDamageCamber[w]);
+          const spinQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), cf.wheelRot);
+          vis.wheels[w].quaternion.copy(quat).multiply(steerQ).multiply(camberQ).multiply(spinQ);
+        }
+
+        if (emitFx) {
+          const totalDmg = fDmg * 0.42 + rDmg * 0.26 + bDmg * 0.32;
+          const onFire = totalDmg > 0.85;
+          const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+          const vel = fwd.multiplyScalar(cf.speedKmh / 3.6);
+          if (totalDmg >= 0.32) {
+            const sev = THREE.MathUtils.clamp((totalDmg - 0.32) / 0.45, 0, 1);
+            if (Math.random() < 0.65 + sev * 0.35) {
+              const sPos = pickDamageEmitLocalOffset(fDmg, rDmg, bDmg).applyQuaternion(quat).add(pos);
+              particleSystem.emit(sPos, vel, 'damage_smoke', onFire ? 4 : sev > 0.45 ? 3 : 2);
+            }
+          }
+          if (onFire) {
+            const fPos = pickDamageEmitLocalOffset(fDmg, rDmg, bDmg).applyQuaternion(quat).add(pos);
+            particleSystem.emit(fPos, vel, 'fire', isPlayerCar ? 4 : 3);
+            if (isPlayerCar) {
+              const lightLocal =
+                rDmg > fDmg + 0.15 ? new THREE.Vector3(0, 0.38, -1.25) : new THREE.Vector3(0, 0.32, 1.68);
+              fireLight.position.copy(lightLocal.applyQuaternion(quat).add(pos));
+              fireLight.intensity = 3.2 + Math.sin(now * 0.033) * 0.95 + Math.sin(now * 0.079) * 0.55;
+            }
+          } else if (isPlayerCar) {
+            fireLight.intensity = 0;
+          }
+        }
+      };
+
       const pf = frame.cars[0];
       const pVec = new THREE.Vector3(pf.px, pf.py, pf.pz);
       const pQuat = new THREE.Quaternion(pf.qx, pf.qy, pf.qz, pf.qw);
-      playerVisuals.root.position.copy(pVec);
-      playerVisuals.root.quaternion.copy(pQuat);
+      syncReplayCar(playerVisuals, pf, replayPlaying, true);
+      playerVisuals.helmetGroup.visible = cameraController.mode !== 'cockpit';
       cameraController.update(camera, pVec, pQuat, pf.speedKmh / 3.6, 0, 0, dt);
 
       for (let i = 1; i < frame.cars.length && i - 1 < aiRacers.length; i++) {
-        const af = frame.cars[i];
-        aiRacers[i - 1].visuals.root.position.set(af.px, af.py, af.pz);
-        aiRacers[i - 1].visuals.root.quaternion.set(af.qx, af.qy, af.qz, af.qw);
+        syncReplayCar(aiRacers[i - 1].visuals, frame.cars[i], replayPlaying, false);
       }
+
+      if (replayPlaying) {
+        particleSystem.update(dt * replaySpeed);
+      }
+      weatherSystem.update(dt, pVec, graphics.drawDistance);
+      sunLight.position.set(pVec.x + 55, pVec.y + 85, pVec.z + 35);
+      sunLight.target.position.copy(pVec);
     }
   }
 

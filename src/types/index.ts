@@ -155,5 +155,8 @@ export interface ReplayFrame {
     steer: number;
     wheelRot: number;
     speedKmh: number;
+    frontDmg?: number;
+    rearDmg?: number;
+    bodyDmg?: number;
   }>;
 }
