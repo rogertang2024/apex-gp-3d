@@ -175,6 +175,14 @@ export class RapierVehicle {
     this.fuelPct = 100;
   }
 
+  public rechargeErs(): void {
+    this.ersPct = 100;
+  }
+
+  public getErsPct(): number {
+    return Math.round(this.ersPct);
+  }
+
   public getTireWearPct(): number {
     return Math.round(this.tireWearPct);
   }

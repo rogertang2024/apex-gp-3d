@@ -303,7 +303,7 @@ const aiCollisionDamageMs = new Map<string, number>();
 let localOnFireAnnounced = false;
 let activeRepairStop: RepairStopZone | null = null;
 let pitMenuOpen = false;
-let pitChoices = { fuel: true, tires: true, repair: true };
+let pitChoices = { fuel: true, tires: true, repair: true, ers: true };
 let pitServiceActive = false;
 let repairTimerSec = 0;
 let repairCooldownSec = 0;
@@ -324,18 +324,22 @@ function refreshPitStopMenuUi(): void {
   const fOpt = $('pit-opt-fuel');
   const tOpt = $('pit-opt-tires');
   const rOpt = $('pit-opt-repair');
+  const eOpt = $('pit-opt-ers');
   fOpt.classList.toggle('selected', pitChoices.fuel);
   tOpt.classList.toggle('selected', pitChoices.tires);
   rOpt.classList.toggle('selected', pitChoices.repair);
+  eOpt.classList.toggle('selected', pitChoices.ers);
 
   const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
   const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
   const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
+  const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
   $('pit-stat-fuel').textContent = `${curFuel}% → 100%`;
   $('pit-stat-tires').textContent = `${curTire}% → 100%`;
   $('pit-stat-repair').textContent = `${curInt}% → 100%`;
+  $('pit-stat-ers').textContent = `${curErs}% → 100%`;
 
-  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair;
+  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   const totalSec = anySelected ? 1.0 : 0;
   $('pit-total-time').textContent = `${totalSec.toFixed(1)}s`;
   const confirmBtn = $<HTMLButtonElement>('pit-confirm-btn');
@@ -350,11 +354,12 @@ function openPitStopMenu(stop: RepairStopZone): void {
   const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
   const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
   const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
-  // Auto-preselect whatever needs attention (or all 3 if everything is at 100% so user can easily inspect/toggle)
-  const anyNeeded = curFuel < 95 || curTire < 95 || curInt < 95;
+  const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
+  // Auto-preselect whatever needs attention (or all 4 if everything is at 100% so user can easily inspect/toggle)
+  const anyNeeded = curFuel < 95 || curTire < 95 || curInt < 95 || curErs < 95;
   pitChoices = anyNeeded
-    ? { fuel: curFuel < 95, tires: curTire < 95, repair: curInt < 95 }
-    : { fuel: true, tires: true, repair: true };
+    ? { fuel: curFuel < 95, tires: curTire < 95, repair: curInt < 95, ers: curErs < 95 }
+    : { fuel: true, tires: true, repair: true, ers: true };
   $('pitstop-kicker').textContent = stop.isMainPit ? 'PIT LANE · START/FINISH PIT STOP' : 'PIT LANE · TRACKSIDE REPAIR STOP';
   refreshPitStopMenuUi();
   $('pitstop-overlay').classList.remove('hidden');
@@ -362,7 +367,7 @@ function openPitStopMenu(stop: RepairStopZone): void {
 
 function confirmPitStop(): void {
   if (!activeRepairStop || !pitMenuOpen) return;
-  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair;
+  const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   if (!anySelected) return;
   const totalSec = 1.0;
   pitMenuOpen = false;
@@ -1516,6 +1521,10 @@ $('pit-opt-repair').addEventListener('click', () => {
   pitChoices.repair = !pitChoices.repair;
   refreshPitStopMenuUi();
 });
+$('pit-opt-ers').addEventListener('click', () => {
+  pitChoices.ers = !pitChoices.ers;
+  refreshPitStopMenuUi();
+});
 $('pit-confirm-btn').addEventListener('click', confirmPitStop);
 $('pit-cancel-btn').addEventListener('click', cancelPitStop);
 window.addEventListener('keydown', (e) => {
@@ -1528,6 +1537,9 @@ window.addEventListener('keydown', (e) => {
     refreshPitStopMenuUi();
   } else if (e.key === '3') {
     pitChoices.repair = !pitChoices.repair;
+    refreshPitStopMenuUi();
+  } else if (e.key === '4') {
+    pitChoices.ers = !pitChoices.ers;
     refreshPitStopMenuUi();
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
@@ -2648,6 +2660,10 @@ function animate(now: number): void {
             playerVisuals.setDamageState(0, 0, 0);
             localOnFireAnnounced = false;
             doneLabels.push('REPAIRED');
+          }
+          if (pitChoices.ers) {
+            playerVehicle.rechargeErs();
+            doneLabels.push('DRS/ERS 100%');
           }
           playerVehicle.resetTo(stop.rejoinPos, stop.heading);
           cameraController.snapTo(stop.rejoinPos, qStop);

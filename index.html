@@ -529,7 +529,7 @@
       <div class="modal-card pitstop-card">
         <span class="panel-kicker" id="pitstop-kicker">PIT LANE · MAIN PIT STOP</span>
         <h2>Pit Crew Service</h2>
-        <p class="pitstop-sub">Select one or more services (keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, then <kbd>Enter</kbd>):</p>
+        <p class="pitstop-sub">Select one or more services (keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd>, then <kbd>Enter</kbd>):</p>
         <div class="pitstop-grid">
           <button type="button" class="pit-option selected" id="pit-opt-fuel" data-service="fuel">
             <span class="pit-opt-check">✓</span>
@@ -547,6 +547,12 @@
             <span class="pit-opt-check">✓</span>
             <strong class="pit-opt-title">REPAIR CAR</strong>
             <span class="pit-opt-stat mono" id="pit-stat-repair">100% → 100%</span>
+            <span class="pit-opt-time mono">1.0s</span>
+          </button>
+          <button type="button" class="pit-option selected" id="pit-opt-ers" data-service="ers">
+            <span class="pit-opt-check">✓</span>
+            <strong class="pit-opt-title">MAX DRS / ERS</strong>
+            <span class="pit-opt-stat mono" id="pit-stat-ers">100% → 100%</span>
             <span class="pit-opt-time mono">1.0s</span>
           </button>
         </div>

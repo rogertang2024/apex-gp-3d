@@ -1251,12 +1251,9 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     cleanTyreMat.bumpScale = THREE.MathUtils.lerp(0.004, 0.042, combined);
     wheelBrandMat.color.copy(freshBrandColor).lerp(fadedBrandColor, combined * 0.9);
 
-    // Noticeable tire deflation/squash when worn down or heavily damaged
-    const flatFrac = combined > 0.50 ? (combined - 0.50) / 0.50 : 0;
-    const scaleY = 1 - flatFrac * 0.16;
-    const scaleZ = 1 + flatFrac * 0.08;
+    // Keep wheel scale circular (1,1,1) so spinning wheels never turn into wobbling ovals!
     for (let i = 0; i < wheels.length; i++) {
-      wheels[i].scale.set(1, scaleY, scaleZ);
+      wheels[i].scale.set(1, 1, 1);
     }
   }
 
@@ -1332,9 +1329,9 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
       );
     }
 
-    // Bent wheel suspension camber tilt
-    const fCam = effFront > 0.18 ? (effFront - 0.18) * 0.26 : 0;
-    const rCam = effRear > 0.18 ? (effRear - 0.18) * 0.24 : 0;
+    // Subtle bent wheel suspension camber tilt (gentle enough to avoid clipping)
+    const fCam = effFront > 0.22 ? (effFront - 0.22) * 0.14 : 0;
+    const rCam = effRear > 0.22 ? (effRear - 0.22) * 0.13 : 0;
     wheelDamageCamber[0] = fCam;
     wheelDamageCamber[1] = fCam > 0 ? -fCam * 0.85 : 0;
     wheelDamageCamber[2] = rCam > 0 ? -rCam : 0;

@@ -1028,7 +1028,7 @@ html, body, #app {
 
 /* Pit Stop Interactive Service Menu */
 .pitstop-card {
-  width: min(560px, 92vw);
+  width: min(680px, 94vw);
   text-align: center;
 }
 .pitstop-sub {
@@ -1038,8 +1038,11 @@ html, body, #app {
 }
 .pitstop-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
+}
+@media (max-width: 640px) {
+  .pitstop-grid { grid-template-columns: repeat(2, 1fr); }
 }
 .pit-option {
   position: relative;

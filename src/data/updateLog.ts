@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-27',
     label: 'December 27, 2026',
     updates: [
+      'Fixed oval wobbling wheels when the car is on fire/worn (wheels stay round while keeping worn rubber color/roughness) and added a MAX DRS / ERS (100%) pit stop service option.',
       'Upgraded the recovery tow truck with a more detailed 3D body (sloped hood, chrome grille, mirrors, exhaust stacks, toolboxes, dual rear wheels, alloy rims, hydraulic boom & winch), and removed standing roadside people outside grandstands.',
       'Added new Thunderstorm weather: very dark storm sky, heavy rain, flash lighting, and distant 3D lightning bolts kept safely away from the road, spectators, garages, and cars.',
       'Added this Update Log panel in the top navigation bar (between Replays and RACE), grouped by day.',
