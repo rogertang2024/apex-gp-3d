@@ -1529,3 +1529,90 @@ kbd {
   text-align: left;
   font-size: 13px;
 }
+
+/* Token Economy, Garage Upgrade Buttons & Pit Stop Costs */
+.token-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.14));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.token-badge strong {
+  color: #fbbf24;
+}
+
+.upgrade-row {
+  grid-template-columns: 96px 1fr 70px 44px 72px;
+  display: grid;
+  align-items: center;
+  gap: 8px;
+}
+
+.upgrade-lvl {
+  font-size: 10px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.upgrade-btn {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.upgrade-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.34);
+  border-color: #fbbf24;
+}
+
+.upgrade-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.45);
+}
+
+.pitstop-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.pit-opt-cost {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fbbf24;
+  margin-top: 2px;
+}
+
+.token-cost-val {
+  color: #fbbf24;
+}
+
+.token-reward-line {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}

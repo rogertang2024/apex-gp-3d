@@ -8,6 +8,7 @@ import {
   LeaderboardEntry,
   SavedDesign,
 } from '../types';
+import { CarUpgrades, DEFAULT_CAR_UPGRADES, STARTING_TOKENS } from '../data/economy';
 
 const KEYS = {
   SELECTED_CAR: 'apexgp_selected_car',
@@ -20,6 +21,8 @@ const KEYS = {
   BEST_LAPS: 'apexgp_best_laps',
   CHAMPIONSHIP: 'apexgp_championship',
   RESOURCES: 'apexgp_resources',
+  TOKENS: 'apexgp_tokens',
+  UPGRADES: 'apexgp_car_upgrades',
 };
 
 export function getPresetGraphics(quality: GraphicsQuality): GraphicsSettings {
@@ -227,6 +230,54 @@ export const StorageManager = {
         tireWearPct: Math.max(0, Math.min(100, Math.round(tireWearPct))),
       })
     );
+  },
+
+  getTokens(): number {
+    try {
+      const raw = localStorage.getItem(KEYS.TOKENS);
+      if (raw === null) return STARTING_TOKENS;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : STARTING_TOKENS;
+    } catch {
+      return STARTING_TOKENS;
+    }
+  },
+  setTokens(amount: number): void {
+    const safe = Math.max(0, Math.floor(amount));
+    try {
+      localStorage.setItem(KEYS.TOKENS, String(safe));
+    } catch {
+      // ignore storage errors
+    }
+  },
+  addTokens(delta: number): number {
+    const next = Math.max(0, this.getTokens() + Math.floor(delta));
+    this.setTokens(next);
+    return next;
+  },
+  spendTokens(cost: number): boolean {
+    const c = Math.max(0, Math.floor(cost));
+    const cur = this.getTokens();
+    if (cur < c) return false;
+    this.setTokens(cur - c);
+    return true;
+  },
+
+  getCarUpgrades(carId: string): CarUpgrades {
+    try {
+      const raw = localStorage.getItem(`${KEYS.UPGRADES}_${carId}`);
+      if (!raw) return { ...DEFAULT_CAR_UPGRADES };
+      return { ...DEFAULT_CAR_UPGRADES, ...JSON.parse(raw) };
+    } catch {
+      return { ...DEFAULT_CAR_UPGRADES };
+    }
+  },
+  setCarUpgrades(carId: string, upgrades: CarUpgrades): void {
+    try {
+      localStorage.setItem(`${KEYS.UPGRADES}_${carId}`, JSON.stringify(upgrades));
+    } catch {
+      // ignore storage errors
+    }
   },
 
   resetAll(): void {

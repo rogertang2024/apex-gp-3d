@@ -8,6 +8,13 @@ import { CAR_CATALOG, getCarSpecById } from '../src/vehicles/CarCatalog';
 import { RapierVehicle } from '../src/physics/RapierVehicle';
 import { DEFAULT_CONTROLS } from '../src/storage/StorageManager';
 import { ReplayRecorder } from '../src/replay/ReplayRecorder';
+import {
+  applyCarUpgrades,
+  calculateRaceTokens,
+  DEFAULT_CAR_UPGRADES,
+  getPitServiceCosts,
+  getUpgradeCost,
+} from '../src/data/economy';
 import { SpeedWindEffect } from '../src/rendering/SpeedWindEffect';
 import { TireMarkSystem } from '../src/rendering/TireMarkSystem';
 import { ParticleSystem } from '../src/rendering/ParticleSystem';
@@ -868,5 +875,40 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;
     }
+  });
+
+  it('scales token rewards by placement and difficulty, upgrades all 6 car features, and prices pit services', () => {
+    const p1Expert = calculateRaceTokens(1, 8, 'expert', 'grandprix');
+    const p1Beginner = calculateRaceTokens(1, 8, 'beginner', 'grandprix');
+    const p8Expert = calculateRaceTokens(8, 8, 'expert', 'grandprix');
+    expect(p1Expert).toBeGreaterThan(p1Beginner);
+    expect(p1Expert).toBeGreaterThan(p8Expert);
+
+    const base = CAR_CATALOG[0];
+    const upgraded = applyCarUpgrades(base, {
+      ...DEFAULT_CAR_UPGRADES,
+      topSpeed: 2,
+      acceleration: 3,
+      braking: 1,
+      handling: 2,
+      downforce: 1,
+      tireGrip: 2,
+    });
+    expect(upgraded.maxSpeedKmh).toBe(base.maxSpeedKmh + 6);
+    expect(upgraded.acceleration).toBeGreaterThan(base.acceleration);
+    expect(upgraded.braking).toBeGreaterThan(base.braking);
+    expect(upgraded.handling).toBeGreaterThan(base.handling);
+    expect(upgraded.downforce).toBeGreaterThan(base.downforce);
+    expect(upgraded.tireGrip).toBeGreaterThan(base.tireGrip);
+    expect(getUpgradeCost(1)).toBeGreaterThan(getUpgradeCost(0));
+    expect(getUpgradeCost(5)).toBe(0);
+
+    const fullCosts = getPitServiceCosts(100, 100, 100, 100);
+    expect(fullCosts.fuel + fullCosts.tires + fullCosts.repair + fullCosts.ers).toBe(0);
+    const usedCosts = getPitServiceCosts(50, 40, 30, 50);
+    expect(usedCosts.fuel).toBeGreaterThan(0);
+    expect(usedCosts.tires).toBeGreaterThan(0);
+    expect(usedCosts.repair).toBeGreaterThan(0);
+    expect(usedCosts.ers).toBeGreaterThan(0);
   });
 });

@@ -40,6 +40,14 @@ import { GarageShowroom } from './customization/GaragePreview';
 import { AiRacer, createAiRacers, PlayerObstructionTarget } from './ai/AiDriver';
 import { ReplayRecorder } from './replay/ReplayRecorder';
 import { UPDATE_LOG_ENTRIES } from './data/updateLog';
+import {
+  applyCarUpgrades,
+  calculateRaceTokens,
+  getPitServiceCosts,
+  getUpgradeCost,
+  MAX_UPGRADE_LEVEL,
+  UpgradeKey,
+} from './data/economy';
 import { getPresetGraphics, StorageManager } from './storage/StorageManager';
 import { NetSession } from './multiplayer/NetSession';
 import { RemoteCar } from './multiplayer/RemoteCar';
@@ -320,7 +328,23 @@ let towReason = '';
 let triggeredCheckpoints = new Set<number>();
 let broadcastToastTimer: number | null = null;
 
+function getEffectiveCarSpec(carId: string) {
+  const base = getCarSpecById(carId);
+  return applyCarUpgrades(base, StorageManager.getCarUpgrades(carId));
+}
+
+function updateTokenDisplays(): void {
+  const bal = String(StorageManager.getTokens());
+  const menuEl = document.getElementById('menu-token-count');
+  const garageEl = document.getElementById('garage-token-count');
+  const pitEl = document.getElementById('pit-token-count');
+  if (menuEl) menuEl.textContent = bal;
+  if (garageEl) garageEl.textContent = bal;
+  if (pitEl) pitEl.textContent = bal;
+}
+
 function refreshPitStopMenuUi(): void {
+  updateTokenDisplays();
   const fOpt = $('pit-opt-fuel');
   const tOpt = $('pit-opt-tires');
   const rOpt = $('pit-opt-repair');
@@ -334,17 +358,41 @@ function refreshPitStopMenuUi(): void {
   const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
   const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
   const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
+  const costs = getPitServiceCosts(curFuel, curTire, curInt, curErs);
+
   $('pit-stat-fuel').textContent = `${curFuel}% → 100%`;
   $('pit-stat-tires').textContent = `${curTire}% → 100%`;
   $('pit-stat-repair').textContent = `${curInt}% → 100%`;
   $('pit-stat-ers').textContent = `${curErs}% → 100%`;
 
+  $('pit-cost-fuel').textContent = costs.fuel > 0 ? `🪙 ${costs.fuel} TOK` : 'FULL';
+  $('pit-cost-tires').textContent = costs.tires > 0 ? `🪙 ${costs.tires} TOK` : 'FULL';
+  $('pit-cost-repair').textContent = costs.repair > 0 ? `🪙 ${costs.repair} TOK` : 'FULL';
+  $('pit-cost-ers').textContent = costs.ers > 0 ? `🪙 ${costs.ers} TOK` : 'FULL';
+
   const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   const totalSec = anySelected ? 1.0 : 0;
+  const totalCost =
+    (pitChoices.fuel ? costs.fuel : 0) +
+    (pitChoices.tires ? costs.tires : 0) +
+    (pitChoices.repair ? costs.repair : 0) +
+    (pitChoices.ers ? costs.ers : 0);
+  const balance = StorageManager.getTokens();
+  const canAfford = balance >= totalCost;
+
   $('pit-total-time').textContent = `${totalSec.toFixed(1)}s`;
+  $('pit-total-cost').textContent = `${totalCost} TOK`;
   const confirmBtn = $<HTMLButtonElement>('pit-confirm-btn');
-  confirmBtn.disabled = !anySelected;
-  confirmBtn.textContent = anySelected ? `Start Pit Service (1.0s)` : 'Select a Service';
+  confirmBtn.disabled = !anySelected || !canAfford;
+  if (!anySelected) {
+    confirmBtn.textContent = 'Select a Service';
+  } else if (!canAfford) {
+    confirmBtn.textContent = `Need ${totalCost - balance} More Tokens`;
+  } else {
+    confirmBtn.textContent = totalCost > 0
+      ? `Start Service (${totalCost} TOK · 1.0s)`
+      : 'Start Pit Service (1.0s)';
+  }
 }
 
 function openPitStopMenu(stop: RepairStopZone): void {
@@ -370,13 +418,37 @@ function confirmPitStop(): void {
   if (!activeRepairStop || !pitMenuOpen) return;
   const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   if (!anySelected) return;
+
+  const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
+  const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
+  const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
+  const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
+  const costs = getPitServiceCosts(curFuel, curTire, curInt, curErs);
+  const totalCost =
+    (pitChoices.fuel ? costs.fuel : 0) +
+    (pitChoices.tires ? costs.tires : 0) +
+    (pitChoices.repair ? costs.repair : 0) +
+    (pitChoices.ers ? costs.ers : 0);
+
+  if (totalCost > 0 && !StorageManager.spendTokens(totalCost)) {
+    refreshPitStopMenuUi();
+    showBroadcastToast('INSUFFICIENT TOKENS', `NEED ${totalCost} TOK FOR PIT SERVICE`, 'amber', 2200);
+    return;
+  }
+  updateTokenDisplays();
+
   const totalSec = 1.0;
   pitMenuOpen = false;
   pitServiceActive = true;
   repairTimerSec = totalSec;
   repairToastAccum = 0.25;
   $('pitstop-overlay').classList.add('hidden');
-  showBroadcastToast('PIT SERVICE', 'SERVICING CAR · 1.0s', 'green', 900);
+  showBroadcastToast(
+    'PIT SERVICE',
+    totalCost > 0 ? `SERVICING · -${totalCost} TOK` : 'SERVICING CAR · 1.0s',
+    'green',
+    900
+  );
 }
 
 function cancelPitStop(): void {
@@ -829,7 +901,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
 
   const world = rapierWorld!;
   const circ = circuit!;
-  const spec = getCarSpecById(selectedCarId);
+  const spec = getEffectiveCarSpec(selectedCarId);
 
   weatherSystem.configure(weatherType, timeOfDay, graphics.drawDistance);
   circ.setWetness(weatherSystem.getWetness());
@@ -992,9 +1064,14 @@ function finishSession(position: number): void {
   }
   soundEngine.update(0.1, 0, 0, 'asphalt', false, false);
 
-  const spec = getCarSpecById(selectedCarId);
+  const spec = getEffectiveCarSpec(selectedCarId);
   const circName = circuit?.definition.name || 'Circuit';
   persistCurrentResourcesAndReplay();
+
+  const totalCars = Math.max(1, aiRacers.length + remoteCars.size + 1);
+  const earnedTokens = calculateRaceTokens(position, totalCars, difficulty, selectedMode);
+  const newBalance = StorageManager.addTokens(earnedTokens);
+  updateTokenDisplays();
 
   if (bestLap !== null) {
     StorageManager.addLeaderboardEntry({
@@ -1028,8 +1105,10 @@ function finishSession(position: number): void {
   $('results-summary').innerHTML = `
     <div><strong>Car:</strong> ${spec.name}</div>
     <div><strong>Circuit:</strong> ${circName}</div>
+    <div><strong>Position:</strong> P${position} / ${totalCars} (${difficulty})</div>
     <div><strong>Fastest Lap:</strong> ${formatTime(bestLap)}</div>
     <div><strong>Total Time:</strong> ${formatTime(raceElapsedSec)}</div>
+    <div class="token-reward-line mono"><strong>Tokens Earned:</strong> +${earnedTokens} TOK &nbsp;·&nbsp; Balance: ${newBalance} TOK</div>
   `;
   resultsOverlay.classList.remove('hidden');
 }
@@ -1045,7 +1124,8 @@ function formatTime(sec: number | null): string {
 
 // --- Menu & UI Wiring ---
 function updateMenuSummary(): void {
-  const spec = getCarSpecById(selectedCarId);
+  const spec = getEffectiveCarSpec(selectedCarId);
+  updateTokenDisplays();
   const circ = CIRCUIT_CATALOG.find((c) => c.id === selectedCircuitId) || CIRCUIT_CATALOG[0];
   $('menu-summary-car').textContent = `Car: ${spec.name}`;
   $('menu-summary-mode').textContent = `${circ.name} • ${selectedMode.toUpperCase()} (${raceLaps}L)`;
@@ -1096,24 +1176,57 @@ function renderCarList(): void {
 }
 
 function renderCarStats(car: typeof CAR_CATALOG[0]): void {
-  const rows = [
-    ['Top Speed', `${car.maxSpeedKmh} km/h`, (car.maxSpeedKmh / 350) * 100],
-    ['Acceleration', `${car.acceleration}/100`, car.acceleration],
-    ['Braking', `${car.braking}/100`, car.braking],
-    ['Handling', `${car.handling}/100`, car.handling],
-    ['Downforce', `${car.downforce}/100`, car.downforce],
-    ['Tire Grip', `${car.tireGrip}/100`, car.tireGrip],
+  const upgrades = StorageManager.getCarUpgrades(car.id);
+  const eff = applyCarUpgrades(car, upgrades);
+  const balance = StorageManager.getTokens();
+  updateTokenDisplays();
+
+  const rows: Array<{ key: UpgradeKey; label: string; val: string; pct: number }> = [
+    { key: 'topSpeed', label: 'Top Speed', val: `${eff.maxSpeedKmh} km/h`, pct: Math.min(100, (eff.maxSpeedKmh / 365) * 100) },
+    { key: 'acceleration', label: 'Acceleration', val: `${eff.acceleration}/100`, pct: eff.acceleration },
+    { key: 'braking', label: 'Braking', val: `${eff.braking}/100`, pct: eff.braking },
+    { key: 'handling', label: 'Handling', val: `${eff.handling}/100`, pct: eff.handling },
+    { key: 'downforce', label: 'Downforce', val: `${eff.downforce}/100`, pct: eff.downforce },
+    { key: 'tireGrip', label: 'Tire Grip', val: `${eff.tireGrip}/100`, pct: eff.tireGrip },
   ];
-  $('car-stats').innerHTML = `
-    <p style="font-size:12px;color:#cbd5e1;margin-bottom:10px;">${car.description} (${car.weightKg} kg)</p>
-    ${rows.map(([label, val, pct]) => `
-      <div class="stat-bar-row">
-        <span>${label}</span>
-        <div class="stat-bar-track"><div class="stat-bar-fill" style="width:${pct}%"></div></div>
-        <span class="mono" style="width:72px;text-align:right;">${val}</span>
-      </div>
-    `).join('')}
+
+  const statsEl = $('car-stats');
+  statsEl.innerHTML = `
+    <p style="font-size:12px;color:#cbd5e1;margin-bottom:10px;">${car.description} (${eff.weightKg} kg · ${eff.powerHp} HP)</p>
+    ${rows.map((r) => {
+      const lvl = upgrades[r.key] || 0;
+      const isMax = lvl >= MAX_UPGRADE_LEVEL;
+      const cost = getUpgradeCost(lvl);
+      const canBuy = !isMax && balance >= cost;
+      return `
+        <div class="stat-bar-row upgrade-row">
+          <span>${r.label}</span>
+          <div class="stat-bar-track"><div class="stat-bar-fill" style="width:${r.pct}%"></div></div>
+          <span class="mono" style="width:70px;text-align:right;">${r.val}</span>
+          <span class="upgrade-lvl mono">Lv ${lvl}/${MAX_UPGRADE_LEVEL}</span>
+          <button type="button" class="upgrade-btn mono" data-upgrade-key="${r.key}" ${canBuy ? '' : 'disabled'}>
+            ${isMax ? 'MAX' : `▲ ${cost}`}
+          </button>
+        </div>
+      `;
+    }).join('')}
   `;
+
+  statsEl.querySelectorAll<HTMLButtonElement>('[data-upgrade-key]').forEach((btn) => {
+    btn.onclick = () => {
+      const key = btn.dataset.upgradeKey as UpgradeKey;
+      const curUp = StorageManager.getCarUpgrades(car.id);
+      const curLvl = curUp[key] || 0;
+      if (curLvl >= MAX_UPGRADE_LEVEL) return;
+      const cost = getUpgradeCost(curLvl);
+      if (!StorageManager.spendTokens(cost)) return;
+      curUp[key] = curLvl + 1;
+      StorageManager.setCarUpgrades(car.id, curUp);
+      soundEngine.playBeep(660, 0.08, 0.14);
+      renderCarStats(car);
+      updateMenuSummary();
+    };
+  });
 }
 
 function syncCustomizationInputs(): void {
@@ -1549,8 +1662,10 @@ $('btn-fullscreen').addEventListener('click', () => {
 });
 $('btn-reset-storage').addEventListener('click', () => {
   StorageManager.resetAll();
+  renderCarList();
   renderSavedDesigns();
   renderLeaderboard();
+  updateMenuSummary();
 });
 
 $<HTMLSelectElement>('ctrl-physics').value = controlSettings.physicsMode;
