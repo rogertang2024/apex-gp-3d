@@ -765,6 +765,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
 
   weatherSystem.configure(weatherType, timeOfDay, graphics.drawDistance);
   circ.setWetness(weatherSystem.getWetness());
+  circ.setSnowiness(weatherSystem.getSnowiness());
 
   const isOnline = Boolean(onlinePlayers && onlinePlayers.length > 0);
   const humanCount = isOnline ? onlinePlayers!.length : 1;
@@ -2742,7 +2743,7 @@ function animate(now: number): void {
       brakeHeat = THREE.MathUtils.clamp(brakeHeat + (heatInput * 2.4 - 0.35) * dt, 0, 1);
       playerVisuals.setBrakeGlow(brakeHeat);
       playerVisuals.setWheelBlur(telemetry.speedKmh);
-      playerVisuals.setTireWearVisual(telemetry.tireWearPct);
+      playerVisuals.setTireWearVisual(telemetry.tireWearPct, (100 - telemetry.integrityPct) / 100);
       playerVisuals.updateCockpitDash(telemetry.speedKmh, telemetry.gearLabel, telemetry.rpmRatio, telemetry.drsActive);
 
       // Console-style radial speed motion blur above 120 km/h + subtle broadcast vignette
@@ -3126,6 +3127,7 @@ function animate(now: number): void {
         vis.contactShadow.position.set(pos.x, 0.036, pos.z);
         vis.contactShadow.rotation.set(-Math.PI / 2, 0, yawOnly.y);
         vis.setDamageState(fDmg, rDmg, bDmg);
+        vis.setTireWearVisual(100, fDmg * 0.42 + rDmg * 0.26 + bDmg * 0.32);
         vis.setWheelBlur(cf.speedKmh);
         vis.steeringWheel.rotation.z = cf.steer * 2.2;
         for (let w = 0; w < 4; w++) {

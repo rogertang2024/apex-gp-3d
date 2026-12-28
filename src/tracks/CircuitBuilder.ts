@@ -85,6 +85,7 @@ export interface CircuitBuildResult {
     point: TrackSample;
   };
   setWetness: (wetness: number) => void;
+  setSnowiness: (snowiness: number) => void;
   updateAtmosphere?: (timeSec: number, cloudCover?: number) => void;
 }
 
@@ -1155,10 +1156,41 @@ export function buildCircuit(
     };
   }
 
+  const baseGroundColor = new THREE.Color(definition.biome === 'desert' ? 0xe5cca0 : 0xffffff);
+  const baseAsphaltColor = new THREE.Color(realAsphaltMap ? 0xa6aeb8 : 0xffffff);
+  const baseRunoffColor = new THREE.Color(0xffffff);
+  let currentSnowiness = 0;
+
   function setWetness(wetness: number): void {
     currentWetness = THREE.MathUtils.clamp(wetness, 0, 1);
     atmosphereUniforms.uWetness.value = currentWetness;
-    wetOverlayMat.opacity = currentWetness * 0.22;
+    if (currentSnowiness <= 0.01) {
+      wetOverlayMat.color.setHex(0x111827);
+      wetOverlayMat.roughness = 0.08;
+      wetOverlayMat.metalness = 0.6;
+      wetOverlayMat.opacity = currentWetness * 0.22;
+    }
+  }
+
+  function setSnowiness(snowiness: number): void {
+    currentSnowiness = THREE.MathUtils.clamp(snowiness, 0, 1);
+    if (currentSnowiness > 0.01) {
+      // Blankets the track surface, shoulders, and surrounding terrain in crisp winter snow
+      groundMat.color.copy(baseGroundColor).lerp(new THREE.Color(0xeef5fc), currentSnowiness);
+      runoffMat.color.copy(baseRunoffColor).lerp(new THREE.Color(0xe4edf6), currentSnowiness);
+      asphaltMat.color.copy(baseAsphaltColor).lerp(new THREE.Color(0xdbe7f3), currentSnowiness * 0.85);
+      asphaltMat.roughness = THREE.MathUtils.lerp(0.86, 0.68, currentSnowiness);
+      wetOverlayMat.color.setHex(0xedf4fb);
+      wetOverlayMat.roughness = 0.90;
+      wetOverlayMat.metalness = 0.02;
+      wetOverlayMat.opacity = 0.48 * currentSnowiness;
+    } else {
+      groundMat.color.copy(baseGroundColor);
+      runoffMat.color.copy(baseRunoffColor);
+      asphaltMat.color.copy(baseAsphaltColor);
+      asphaltMat.roughness = 0.86;
+      setWetness(currentWetness);
+    }
   }
 
   function updateAtmosphere(timeSec: number, cloudCover = 0): void {
@@ -1179,6 +1211,7 @@ export function buildCircuit(
     isInsideRepairOpening,
     querySurface,
     setWetness,
+    setSnowiness,
     updateAtmosphere,
   };
 }

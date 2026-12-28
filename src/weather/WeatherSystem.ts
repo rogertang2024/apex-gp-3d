@@ -46,7 +46,7 @@ export class WeatherSystem {
 
   private snowPoints: THREE.Points;
   private snowPositions: Float32Array;
-  private snowCount = 2000;
+  private snowCount = 2600;
   private snowTime = 0;
 
   private weather: WeatherType = 'sunny';
@@ -103,10 +103,10 @@ export class WeatherSystem {
     snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
     const snowMat = new THREE.PointsMaterial({
       color: 0xffffff,
-      size: 0.52,
+      size: 0.78,
       map: createSoftPuffTexture(),
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.95,
       alphaTest: 0.02,
       depthWrite: false,
     });
@@ -479,15 +479,21 @@ export class WeatherSystem {
 
     if (this.snowPoints.visible) {
       this.snowTime += dt;
+      const span = 120;
+      const half = span * 0.5;
+      const maxH = 34;
       for (let i = 0; i < this.snowCount; i++) {
-        let y = this.snowPositions[i * 3 + 1] - 4.8 * dt;
-        let x = this.snowPositions[i * 3] + Math.sin(this.snowTime * 1.4 + i) * 1.6 * dt;
-        let z = this.snowPositions[i * 3 + 2] + Math.cos(this.snowTime * 1.1 + i * 0.7) * 1.3 * dt;
-        if (y < 0 || Math.abs(x - focusPos.x) > 65 || Math.abs(z - focusPos.z) > 65) {
-          y = 32 + Math.random() * 8;
-          x = focusPos.x + (Math.random() - 0.5) * 120;
-          z = focusPos.z + (Math.random() - 0.5) * 120;
-        }
+        let x = this.snowPositions[i * 3] + Math.sin(this.snowTime * 1.6 + i * 0.37) * 2.2 * dt;
+        let y = this.snowPositions[i * 3 + 1] - (5.2 + (i % 5) * 0.65) * dt;
+        let z = this.snowPositions[i * 3 + 2] + Math.cos(this.snowTime * 1.3 + i * 0.51) * 1.8 * dt;
+        // Modulo-wrap around the car so dense snowfall never thins out or stops at high speed!
+        if (y < 0) y += maxH;
+        const dx = x - focusPos.x;
+        const dz = z - focusPos.z;
+        if (dx < -half) x += span;
+        else if (dx > half) x -= span;
+        if (dz < -half) z += span;
+        else if (dz > half) z -= span;
         this.snowPositions[i * 3] = x;
         this.snowPositions[i * 3 + 1] = y;
         this.snowPositions[i * 3 + 2] = z;

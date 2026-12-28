@@ -77,7 +77,7 @@ export class RemoteCar {
     this.totalDamage = this.frontDamage * 0.42 + this.rearDamage * 0.26 + this.bodyDamage * 0.32;
     this.visuals.setDamageState(this.frontDamage, this.rearDamage, this.bodyDamage);
     this.tireWearPct = s.tireWear ?? 100;
-    this.visuals.setTireWearVisual(this.tireWearPct);
+    this.visuals.setTireWearVisual(this.tireWearPct, this.totalDamage);
     this.isTowed = Boolean(s.towed);
     this.lastSnapMs = nowMs;
     if (!this.hasState) {
