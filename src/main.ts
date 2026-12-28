@@ -3056,8 +3056,12 @@ function animate(now: number): void {
       const cloudCover = weatherSystem.getCloudCover();
       envController?.update(now * 0.001, pVec, weatherSystem.isNight(), cloudCover);
       circuit?.updateAtmosphere?.(now * 0.001, cloudCover);
-      weatherSystem.update(dt, pVec, graphics.drawDistance, (x, z) =>
-        circuit ? circuit.querySurface(x, z).dist : 999
+      weatherSystem.update(
+        dt,
+        pVec,
+        graphics.drawDistance,
+        (x, z) => (circuit ? circuit.querySurface(x, z).dist : 999),
+        new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat)
       );
       particleSystem.update(dt);
       speedWindEffect.update(
@@ -3201,8 +3205,12 @@ function animate(now: number): void {
       if (replayPlaying) {
         particleSystem.update(dt * replaySpeed);
       }
-      weatherSystem.update(dt, pVec, graphics.drawDistance, (x, z) =>
-        circuit ? circuit.querySurface(x, z).dist : 999
+      weatherSystem.update(
+        dt,
+        pVec,
+        graphics.drawDistance,
+        (x, z) => (circuit ? circuit.querySurface(x, z).dist : 999),
+        new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat)
       );
       sunLight.position.set(pVec.x + 55, pVec.y + 85, pVec.z + 35);
       sunLight.target.position.copy(pVec);

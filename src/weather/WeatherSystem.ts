@@ -49,15 +49,20 @@ export class WeatherSystem {
   private snowCount = 2600;
   private snowTime = 0;
 
-  // Distant jagged 3D lightning bolt + brief storm sky flash (only during thunderstorm)
+  // Thick glowing 3D lightning bolts + outer halo + storm sky flash (only during thunderstorm)
   private lightningGroup = new THREE.Group();
-  private lightningMain: THREE.Line;
-  private lightningBranch: THREE.Line;
+  private lightningSegments: THREE.Mesh[] = [];
+  private lightningHalos: THREE.Mesh[] = [];
   private lightningLight: THREE.PointLight;
-  private lightningTimer = 2.4;
+  private lightningTimer = 0.9;
   private lightningFlash = 0;
   private baseHemiIntensity = 0.28;
   private baseSunIntensity = 1.0;
+  private baseStormBg = new THREE.Color(0x0b1220);
+  private flashStormBg = new THREE.Color(0x334d73);
+  private tmpSegUp = new THREE.Vector3(0, 1, 0);
+  private tmpSegDir = new THREE.Vector3();
+  private tmpSegMid = new THREE.Vector3();
 
   private weather: WeatherType = 'sunny';
   private timeOfDay: TimeOfDay = 'afternoon';
@@ -125,22 +130,36 @@ export class WeatherSystem {
     this.snowPoints.visible = false;
     scene.add(this.snowPoints);
 
-    // Jagged 3D lightning bolt + flash light (kept hidden unless a safe distant strike fires)
-    const boltMat = new THREE.LineBasicMaterial({
-      color: 0xe0f2fe,
-      transparent: true,
-      opacity: 0.98,
+    // Thick glowing 3D lightning bolt segments (10 main trunk + 8 branch segments = 18 total)
+    // Uses CylinderGeometry + fog:false + toneMapped:false so bolts cut dramatically through dark storm fog!
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      fog: false,
+      toneMapped: false,
     });
-    const mainGeo = new THREE.BufferGeometry();
-    mainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
-    const branchGeo = new THREE.BufferGeometry();
-    branchGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6 * 3), 3));
-    this.lightningMain = new THREE.Line(mainGeo, boltMat);
-    this.lightningBranch = new THREE.Line(branchGeo, boltMat);
-    this.lightningLight = new THREE.PointLight(0xdbeafe, 0, 320, 1.2);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0x60a5fa,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const coreGeo = new THREE.CylinderGeometry(0.55, 0.85, 1.0, 6);
+    const haloGeo = new THREE.CylinderGeometry(1.9, 2.8, 1.0, 6);
+    for (let i = 0; i < 18; i++) {
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      const halo = new THREE.Mesh(haloGeo, haloMat);
+      this.lightningSegments.push(core);
+      this.lightningHalos.push(halo);
+      this.lightningGroup.add(core, halo);
+    }
+    this.lightningLight = new THREE.PointLight(0xdbeafe, 0, 420, 1.1);
     this.lightningGroup.name = 'thunderstorm-lightning';
+    this.lightningGroup.frustumCulled = false;
     this.lightningGroup.visible = false;
-    this.lightningGroup.add(this.lightningMain, this.lightningBranch, this.lightningLight);
+    this.lightningGroup.add(this.lightningLight);
     scene.add(this.lightningGroup);
 
     // Physical atmospheric Sky dome
@@ -494,23 +513,48 @@ export class WeatherSystem {
     if (!this.isThunderstorm()) {
       this.lightningGroup.visible = false;
       this.lightningFlash = 0;
+    } else {
+      this.lightningTimer = 0.7;
     }
     void this.renderer;
   }
 
+  private placeBoltSegment(index: number, a: THREE.Vector3, b: THREE.Vector3, thickness: number): void {
+    const core = this.lightningSegments[index];
+    const halo = this.lightningHalos[index];
+    this.tmpSegDir.subVectors(b, a);
+    const len = this.tmpSegDir.length();
+    if (len < 0.01) return;
+    this.tmpSegMid.addVectors(a, b).multiplyScalar(0.5);
+    core.position.copy(this.tmpSegMid);
+    halo.position.copy(this.tmpSegMid);
+    this.tmpSegDir.multiplyScalar(1 / len);
+    core.quaternion.setFromUnitVectors(this.tmpSegUp, this.tmpSegDir);
+    halo.quaternion.copy(core.quaternion);
+    core.scale.set(thickness, len, thickness);
+    halo.scale.set(thickness * 1.15, len, thickness * 1.15);
+    core.visible = true;
+    halo.visible = true;
+  }
+
   private triggerLightningBolt(
     focusPos: THREE.Vector3,
-    trackDistFn?: (x: number, z: number) => number
+    trackDistFn?: (x: number, z: number) => number,
+    forwardDir?: THREE.Vector3
   ): void {
-    // Pick a strike point far clear of the road, barriers, garages, grandstands/spectators, and cars (>= 54m from track)
-    let sx = focusPos.x + 120;
-    let sz = focusPos.z + 120;
+    // Prefer striking in the visible forward sky (within ±62° of camera/car heading),
+    // always strictly clear of the road, barriers, garages, grandstands/spectators, and cars (>= 54m from track).
+    const baseYaw = forwardDir ? Math.atan2(forwardDir.x, forwardDir.z) : Math.random() * Math.PI * 2;
+    let sx = focusPos.x + Math.sin(baseYaw) * 145;
+    let sz = focusPos.z + Math.cos(baseYaw) * 145;
     let found = false;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const ang = Math.random() * Math.PI * 2;
+
+    for (let attempt = 0; attempt < 28; attempt++) {
+      const spread = attempt < 18 ? (Math.random() - 0.5) * 2.15 : Math.random() * Math.PI * 2;
+      const ang = attempt < 18 ? baseYaw + spread : spread;
       const dist = 95 + Math.random() * 145;
-      const cx = focusPos.x + Math.cos(ang) * dist;
-      const cz = focusPos.z + Math.sin(ang) * dist;
+      const cx = focusPos.x + Math.sin(ang) * dist;
+      const cz = focusPos.z + Math.cos(ang) * dist;
       const roadDist = trackDistFn ? trackDistFn(cx, cz) : 999;
       if (roadDist > 54) {
         sx = cx;
@@ -519,36 +563,57 @@ export class WeatherSystem {
         break;
       }
     }
-    if (!found) return;
 
-    const mainArr = (this.lightningMain.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const branchArr = (this.lightningBranch.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
-    const topY = 120;
-    let bx = sx;
-    let bz = sz;
-    for (let i = 0; i < 12; i++) {
-      const t = i / 11;
-      const jitter = i === 0 || i === 11 ? 0 : 9.5;
-      const px = sx + (Math.random() - 0.5) * jitter;
-      const py = topY * (1 - t);
-      const pz = sz + (Math.random() - 0.5) * jitter;
-      mainArr[i * 3] = px;
-      mainArr[i * 3 + 1] = py;
-      mainArr[i * 3 + 2] = pz;
-      if (i === 4) {
-        bx = px;
-        bz = pz;
+    if (!found) {
+      // Fallback: still fire a bright overhead sky-flash even if surrounded by tight corners
+      this.lightningFlash = 0.7;
+      for (let i = 0; i < this.lightningSegments.length; i++) {
+        this.lightningSegments[i].visible = false;
+        this.lightningHalos[i].visible = false;
       }
+      return;
     }
-    for (let i = 0; i < 6; i++) {
-      const t = i / 5;
-      branchArr[i * 3] = bx + t * 18 + (i === 0 ? 0 : (Math.random() - 0.5) * 6);
-      branchArr[i * 3 + 1] = topY * (1 - 4 / 11) - t * 42;
-      branchArr[i * 3 + 2] = bz + t * 14 + (i === 0 ? 0 : (Math.random() - 0.5) * 6);
+
+    const topY = 145;
+    const trunkPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const jitter = i === 0 || i === 10 ? 0 : 14.0;
+      trunkPts.push(
+        new THREE.Vector3(
+          sx + (Math.random() - 0.5) * jitter,
+          topY * (1 - t),
+          sz + (Math.random() - 0.5) * jitter
+        )
+      );
     }
-    this.lightningMain.geometry.attributes.position.needsUpdate = true;
-    this.lightningBranch.geometry.attributes.position.needsUpdate = true;
-    this.lightningLight.position.set(sx, 48, sz);
+
+    let segIdx = 0;
+    for (let i = 0; i < 10; i++) {
+      this.placeBoltSegment(segIdx++, trunkPts[i], trunkPts[i + 1], 1.15 - i * 0.04);
+    }
+
+    // Branch 1 off trunk node 3
+    let prev = trunkPts[3].clone();
+    for (let i = 1; i <= 4; i++) {
+      const next = prev.clone().add(
+        new THREE.Vector3(8 + (Math.random() - 0.5) * 9, -15 - Math.random() * 6, (Math.random() - 0.5) * 14)
+      );
+      this.placeBoltSegment(segIdx++, prev, next, 0.62 - i * 0.08);
+      prev = next;
+    }
+
+    // Branch 2 off trunk node 5
+    prev = trunkPts[5].clone();
+    for (let i = 1; i <= 4; i++) {
+      const next = prev.clone().add(
+        new THREE.Vector3(-8 + (Math.random() - 0.5) * 9, -14 - Math.random() * 6, (Math.random() - 0.5) * 14)
+      );
+      this.placeBoltSegment(segIdx++, prev, next, 0.56 - i * 0.08);
+      prev = next;
+    }
+
+    this.lightningLight.position.set(sx, 62, sz);
     this.lightningGroup.visible = true;
     this.lightningFlash = 1.0;
   }
@@ -557,7 +622,8 @@ export class WeatherSystem {
     dt: number,
     focusPos: THREE.Vector3,
     drawDistance: number,
-    trackDistFn?: (x: number, z: number) => number
+    trackDistFn?: (x: number, z: number) => number,
+    forwardDir?: THREE.Vector3
   ): void {
     // Anchor visible Sun infinitely far relative to player camera so it stays fixed on the sky dome
     if (this.sunGroup.visible) {
@@ -597,20 +663,30 @@ export class WeatherSystem {
     if (this.isThunderstorm()) {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
-        this.lightningTimer = 2.6 + Math.random() * 3.8;
-        this.triggerLightningBolt(focusPos, trackDistFn);
+        this.lightningTimer = 2.2 + Math.random() * 2.8;
+        this.triggerLightningBolt(focusPos, trackDistFn, forwardDir);
       }
       if (this.lightningFlash > 0) {
-        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 4.2);
-        const flicker = this.lightningFlash > 0.55 || (this.lightningFlash > 0.22 && this.lightningFlash < 0.36);
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.0);
+        const flicker =
+          this.lightningFlash > 0.52 ||
+          (this.lightningFlash > 0.18 && this.lightningFlash < 0.36);
         this.lightningGroup.visible = flicker;
-        this.lightningLight.intensity = flicker ? this.lightningFlash * 18 : 0;
-        this.hemiLight.intensity = this.baseHemiIntensity + (flicker ? this.lightningFlash * 1.65 : 0);
-        this.sunLight.intensity = this.baseSunIntensity + (flicker ? this.lightningFlash * 1.4 : 0);
+        this.lightningLight.intensity = flicker ? this.lightningFlash * 32 : 0;
+        this.hemiLight.intensity = this.baseHemiIntensity + (flicker ? this.lightningFlash * 2.2 : 0);
+        this.sunLight.intensity = this.baseSunIntensity + (flicker ? this.lightningFlash * 1.9 : 0);
+        if (this.scene.background instanceof THREE.Color) {
+          this.scene.background
+            .copy(this.baseStormBg)
+            .lerp(this.flashStormBg, flicker ? this.lightningFlash : 0);
+        }
       } else {
         this.lightningGroup.visible = false;
         this.hemiLight.intensity = this.baseHemiIntensity;
         this.sunLight.intensity = this.baseSunIntensity;
+        if (this.scene.background instanceof THREE.Color) {
+          this.scene.background.copy(this.baseStormBg);
+        }
       }
     }
 
