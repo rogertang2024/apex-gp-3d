@@ -182,22 +182,16 @@ export function buildCircuit(
     return { pos, tangent, normal, curvature };
   });
 
-  // Biome-matched surrounding ground safely below the track plane (uses Poly Haven CC0 1K PBR when in browser)
+  // Biome-matched surrounding ground safely below the track plane (lush mowed green turf for European/Alpine)
   const isBrowserPbr = typeof window !== 'undefined' && typeof Image !== 'undefined';
   const groundTex =
     definition.biome === 'desert'
       ? (isBrowserPbr && loadPbrTex('/textures/pbr/grass_diff.jpg', 95, 95, true)) || createDesertSandTexture()
       : definition.biome === 'street_harbor'
       ? createUrbanGroundTexture()
-      : (isBrowserPbr && loadPbrTex('/textures/pbr/aerial_grass_diff.jpg', 110, 110, true)) || createGrassTexture();
-  const groundNor =
-    isBrowserPbr && (definition.biome === 'european' || definition.biome === 'alpine')
-      ? loadPbrTex('/textures/pbr/aerial_grass_nor.jpg', 110, 110, false)
-      : null;
-  const groundRough =
-    isBrowserPbr && (definition.biome === 'european' || definition.biome === 'alpine')
-      ? loadPbrTex('/textures/pbr/aerial_grass_rough.jpg', 110, 110, false)
-      : null;
+      : createGrassTexture();
+  const groundNor = null;
+  const groundRough = null;
 
   const atmosphereUniforms = {
     uWetness: { value: 0.0 },
@@ -208,10 +202,7 @@ export function buildCircuit(
   const groundGeo = new THREE.PlaneGeometry(2400, 2400);
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
-    normalMap: groundNor,
-    normalScale: groundNor ? new THREE.Vector2(0.85, 0.85) : undefined,
-    roughnessMap: groundRough,
-    roughness: definition.biome === 'street_harbor' ? 0.85 : 0.94,
+    roughness: definition.biome === 'street_harbor' ? 0.85 : 0.92,
     metalness: 0.0,
     color: definition.biome === 'desert' ? 0xe5cca0 : 0xffffff,
   });

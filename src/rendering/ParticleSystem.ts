@@ -417,13 +417,14 @@ export class ParticleSystem {
         const idx = this.nextFireIdx;
         this.nextFireIdx = (this.nextFireIdx + 1) % this.maxFires;
         const f = this.fires[idx];
-        f.x = pos.x + (Math.random() - 0.5) * 0.48;
-        f.y = pos.y + 0.08 + Math.random() * 0.20;
-        f.z = pos.z + (Math.random() - 0.5) * 0.56;
-        f.vx = vel.x * 0.28 + (Math.random() - 0.5) * 1.9;
-        f.vy = 1.65 + Math.random() * 2.1;
-        f.vz = vel.z * 0.28 + (Math.random() - 0.5) * 1.9;
-        f.maxLife = 0.24 + Math.random() * 0.22;
+        f.x = pos.x + (Math.random() - 0.5) * 0.34;
+        f.y = pos.y + 0.06 + Math.random() * 0.14;
+        f.z = pos.z + (Math.random() - 0.5) * 0.38;
+        // Inherit more car speed so the fire plume hugs the burning car smoothly in top view too
+        f.vx = vel.x * 0.58 + (Math.random() - 0.5) * 1.35;
+        f.vy = 1.45 + Math.random() * 1.65;
+        f.vz = vel.z * 0.58 + (Math.random() - 0.5) * 1.35;
+        f.maxLife = 0.26 + Math.random() * 0.20;
         f.life = f.maxLife;
         // Randomize hot yellow-orange core color
         const heat = Math.random();
@@ -698,8 +699,8 @@ export class ParticleSystem {
         this.fireColors[i * 3 + 1] = f.g * ratio * ratio;
         this.fireColors[i * 3 + 2] = f.b * ratio * ratio * ratio;
         this.fireFrames[i] = (age * 16.0 + (i % 4) * 3.0) % 16.0;
-        this.fireRots[i] = Math.sin(i * 1.3 + age * 4.5) * 0.24;
-        this.fireSizes[i] = 1.85 * (0.55 + ratio * 0.70);
+        this.fireRots[i] = i * 1.1 + age * 2.4;
+        this.fireSizes[i] = 2.45 * (0.65 + ratio * 0.65);
       }
     }
     if (fireDirty) {

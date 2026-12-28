@@ -14,6 +14,8 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Replaced rocky brown circuit ground with lush mowed F1 green turf across European and Alpine tracks.',
+      'Improved engine fire flipbook shape and velocity cohesion so flames form a full, natural plume in top view as well as chase and cockpit views.',
       'AAA Visual, Lighting & UI Overhaul: richer natural colors & selective vibrance, crisp S-curve micro-contrast, brighter sunlight & deeper azure skies, clear-day fog pushed far back to remove haze, restrained bloom, lower cinematic chase camera perspective, and upgraded carbon-glass motorsport HUD/menu styling.',
       'Made pit stop repairs, fuel, new tires, and DRS/ERS recharge much cheaper (repairs now 4–18 TOK max instead of 12–65 TOK).',
       'Removed the /100 display and cap from Acceleration, Braking, Handling, Downforce, and Tire Grip so all 10 upgrade levels scale cleanly beyond 100.',

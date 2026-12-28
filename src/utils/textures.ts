@@ -618,22 +618,37 @@ export function createGrassTexture(): THREE.CanvasTexture {
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2d5a34';
+  ctx.fillStyle = '#337630';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle mowed turf bands
+  // Clean mowed F1 circuit turf stripes
   for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.035)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 220, 95, 0.09)' : 'rgba(15, 52, 18, 0.09)';
     ctx.fillRect(i * (size / 8), 0, size / 8, size);
   }
 
-  // Organic grass blades & soil variation
-  for (let i = 0; i < 22000; i++) {
+  // Subtle lush green meadow patches (zero rocks)
+  for (let i = 0; i < 90; i++) {
+    const px = Math.random() * size;
+    const py = Math.random() * size;
+    const rad = 18 + Math.random() * 44;
+    const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
+    const bright = Math.random() > 0.45;
+    g.addColorStop(0, bright ? 'rgba(92, 172, 68, 0.14)' : 'rgba(28, 76, 30, 0.14)');
+    g.addColorStop(1, 'rgba(51, 118, 48, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine crisp grass blades
+  for (let i = 0; i < 26000; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = 34 + ((Math.random() * 26) | 0);
-    const g = 74 + ((Math.random() * 44) | 0);
-    const b = 36 + ((Math.random() * 24) | 0);
+    const r = 38 + ((Math.random() * 34) | 0);
+    const g = 98 + ((Math.random() * 64) | 0);
+    const b = 34 + ((Math.random() * 26) | 0);
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(x, y, 2, 3);
   }
@@ -641,7 +656,7 @@ export function createGrassTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(60, 60);
+  tex.repeat.set(68, 68);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -1809,33 +1824,31 @@ export function createFireFlipbookTexture(): THREE.CanvasTexture {
     const t = frame / (cols * rows);
     const sway = Math.sin(t * Math.PI * 2) * 14;
 
-    // 9 overlapping curling flame lobes rising from base to wispy tapered tip
-    for (let i = 0; i < 9; i++) {
-      const f = i / 8;
-      const lx =
-        cx +
-        sway * f * 0.9 +
-        Math.sin(t * Math.PI * 2 * (1 + (i % 3)) + i * 2.1) * (10 + f * 12);
-      const ly = oy + cell * (0.80 - f * 0.56);
-      const rx = cell * (0.28 * (1.0 - f * 0.62) + Math.sin(i * 1.9 + frame) * 0.03);
-      const ry = cell * (0.26 * (1.0 - f * 0.35));
+    // 10 fuller overlapping curling flame lobes centered radially so fire looks great from both chase AND top view
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + t * Math.PI * 1.5;
+      const spread = i < 4 ? cell * 0.08 : cell * 0.16;
+      const lx = cx + Math.cos(ang) * spread + sway * (i > 5 ? 0.35 : 0.15);
+      const ly = oy + cell * 0.54 + Math.sin(ang) * spread * 0.85 - (i > 6 ? cell * 0.10 : 0);
+      const rx = cell * (i < 4 ? 0.28 : 0.21 + Math.sin(i * 1.9 + frame) * 0.03);
+      const ry = cell * (i < 4 ? 0.26 : 0.20 + Math.cos(i * 2.1 + frame) * 0.03);
 
       ctx.save();
       ctx.translate(lx, ly);
       ctx.scale(rx, ry);
-      const grad = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1.0);
-      if (f < 0.35) {
-        grad.addColorStop(0.0, 'rgba(255, 252, 220, 0.92)');
-        grad.addColorStop(0.42, 'rgba(255, 190, 62, 0.68)');
-        grad.addColorStop(1.0, 'rgba(255, 70, 12, 0.0)');
-      } else if (f < 0.72) {
-        grad.addColorStop(0.0, 'rgba(255, 165, 42, 0.85)');
-        grad.addColorStop(0.48, 'rgba(235, 68, 14, 0.52)');
-        grad.addColorStop(1.0, 'rgba(140, 18, 0, 0.0)');
+      const grad = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1.0);
+      if (i < 4) {
+        grad.addColorStop(0.0, 'rgba(255, 250, 210, 0.85)');
+        grad.addColorStop(0.45, 'rgba(255, 178, 52, 0.58)');
+        grad.addColorStop(1.0, 'rgba(255, 72, 12, 0.0)');
+      } else if (i < 7) {
+        grad.addColorStop(0.0, 'rgba(255, 148, 34, 0.72)');
+        grad.addColorStop(0.55, 'rgba(225, 62, 14, 0.40)');
+        grad.addColorStop(1.0, 'rgba(130, 18, 0, 0.0)');
       } else {
-        grad.addColorStop(0.0, 'rgba(255, 96, 18, 0.62)');
-        grad.addColorStop(0.55, 'rgba(165, 24, 8, 0.28)');
-        grad.addColorStop(1.0, 'rgba(60, 8, 4, 0.0)');
+        grad.addColorStop(0.0, 'rgba(245, 86, 18, 0.48)');
+        grad.addColorStop(0.55, 'rgba(155, 24, 8, 0.22)');
+        grad.addColorStop(1.0, 'rgba(55, 8, 4, 0.0)');
       }
       ctx.fillStyle = grad;
       ctx.beginPath();
