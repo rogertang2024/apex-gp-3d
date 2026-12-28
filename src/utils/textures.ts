@@ -1785,3 +1785,116 @@ export function createSponsorBannerTexture(
   tex.anisotropy = 8;
   return tex;
 }
+
+/**
+ * 4x4 (16-frame) animated turbulent flame flipbook sprite sheet.
+ * Produces organic curling flame tongues instead of soft round radial dots.
+ */
+export function createFireFlipbookTexture(): THREE.CanvasTexture {
+  const cols = 4;
+  const rows = 4;
+  const cell = 128;
+  const c = document.createElement('canvas');
+  c.width = cols * cell;
+  c.height = rows * cell;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  for (let frame = 0; frame < cols * rows; frame++) {
+    const col = frame % cols;
+    const row = Math.floor(frame / cols);
+    const ox = col * cell;
+    const oy = row * cell;
+    const cx = ox + cell * 0.5;
+    const t = frame / (cols * rows);
+    const sway = Math.sin(t * Math.PI * 2) * 14;
+
+    // 9 overlapping curling flame lobes rising from base to wispy tapered tip
+    for (let i = 0; i < 9; i++) {
+      const f = i / 8;
+      const lx =
+        cx +
+        sway * f * 0.9 +
+        Math.sin(t * Math.PI * 2 * (1 + (i % 3)) + i * 2.1) * (10 + f * 12);
+      const ly = oy + cell * (0.80 - f * 0.56);
+      const rx = cell * (0.28 * (1.0 - f * 0.62) + Math.sin(i * 1.9 + frame) * 0.03);
+      const ry = cell * (0.26 * (1.0 - f * 0.35));
+
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.scale(rx, ry);
+      const grad = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1.0);
+      if (f < 0.35) {
+        grad.addColorStop(0.0, 'rgba(255, 252, 220, 0.92)');
+        grad.addColorStop(0.42, 'rgba(255, 190, 62, 0.68)');
+        grad.addColorStop(1.0, 'rgba(255, 70, 12, 0.0)');
+      } else if (f < 0.72) {
+        grad.addColorStop(0.0, 'rgba(255, 165, 42, 0.85)');
+        grad.addColorStop(0.48, 'rgba(235, 68, 14, 0.52)');
+        grad.addColorStop(1.0, 'rgba(140, 18, 0, 0.0)');
+      } else {
+        grad.addColorStop(0.0, 'rgba(255, 96, 18, 0.62)');
+        grad.addColorStop(0.55, 'rgba(165, 24, 8, 0.28)');
+        grad.addColorStop(1.0, 'rgba(60, 8, 4, 0.0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  return tex;
+}
+
+/**
+ * 4x4 (16-frame) animated billowing smoke flipbook sprite sheet.
+ * Creates wispy layered smoke curls rather than flat circular puffs.
+ */
+export function createSmokeFlipbookTexture(): THREE.CanvasTexture {
+  const cols = 4;
+  const rows = 4;
+  const cell = 128;
+  const c = document.createElement('canvas');
+  c.width = cols * cell;
+  c.height = rows * cell;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  for (let frame = 0; frame < cols * rows; frame++) {
+    const col = frame % cols;
+    const row = Math.floor(frame / cols);
+    const ox = col * cell;
+    const oy = row * cell;
+    const phase = (frame / (cols * rows)) * Math.PI * 2;
+
+    // 10 asymmetric turbulent lobes per frame for realistic curling smoke silhouettes
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + phase * 0.4;
+      const dist = cell * (0.10 + 0.12 * (0.5 + 0.5 * Math.sin(phase + i * 1.7)));
+      const px = ox + cell * 0.5 + Math.cos(ang) * dist;
+      const py = oy + cell * 0.5 + Math.sin(ang) * dist;
+      const rad = cell * (0.20 + 0.08 * (0.5 + 0.5 * Math.cos(phase * 2 + i * 2.3)));
+      const lit = i % 3 === 0 ? 245 : i % 3 === 1 ? 215 : 185;
+      const alpha = 0.28 + 0.10 * (1.0 - Math.abs(Math.sin(phase + i)));
+
+      const g = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+      g.addColorStop(0.0, `rgba(${lit}, ${lit}, ${lit}, ${alpha})`);
+      g.addColorStop(0.55, `rgba(${lit - 24}, ${lit - 24}, ${lit - 22}, ${alpha * 0.52})`);
+      g.addColorStop(1.0, `rgba(${lit - 40}, ${lit - 40}, ${lit - 38}, 0.0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  return tex;
+}

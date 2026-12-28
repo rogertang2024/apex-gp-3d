@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { TimeOfDay, WeatherType } from '../types';
 import { createRainStreakTexture, createSoftPuffTexture } from '../utils/textures';
+import { applySkyPreset, createPhotorealSkyDome, SkyDomeUniforms, SkyPresetParams } from '../utils/skyboxes';
 
 function createSunGlowTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -29,7 +29,9 @@ export class WeatherSystem {
   private pmrem: THREE.PMREMGenerator;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
-  private sky: Sky;
+  private skyMesh: THREE.Mesh;
+  private skyUniforms: SkyDomeUniforms;
+  private skyElapsed = 0;
 
   // Visible 3D Sun disc + atmospheric glow sprite during daytime
   private sunGroup = new THREE.Group();
@@ -162,13 +164,12 @@ export class WeatherSystem {
     this.lightningGroup.add(this.lightningLight);
     scene.add(this.lightningGroup);
 
-    // Physical atmospheric Sky dome
-    this.sky = new Sky();
-    this.sky.scale.setScalar(4500);
-    this.sky.name = 'atmospheric-sky';
-    this.sky.visible = false;
-    this.sky.material.uniforms['sunPosition'].value.copy(this.sunDirection);
-    scene.add(this.sky);
+    // Atmospheric HDR-range Skybox Dome with layered clouds, horizon scattering & night stars
+    const skyDome = createPhotorealSkyDome(4200);
+    this.skyMesh = skyDome.mesh;
+    this.skyUniforms = skyDome.uniforms;
+    this.skyMesh.visible = false;
+    scene.add(this.skyMesh);
 
     // Visible radiant Sun disc + atmospheric corona in the sky
     this.sunGroup.name = 'daytime-sun';
@@ -198,7 +199,7 @@ export class WeatherSystem {
 
   public setMenuMode(inMenu: boolean): void {
     if (inMenu) {
-      this.sky.visible = false;
+      this.skyMesh.visible = false;
       this.sunGroup.visible = false;
       this.rainPoints.visible = false;
       this.snowPoints.visible = false;
@@ -264,43 +265,132 @@ export class WeatherSystem {
     return this.weather === 'snow';
   }
 
-  private bakeSkyEnvironment(
-    turbidity: number,
-    rayleigh: number,
-    sunDir: THREE.Vector3,
-    isNight: boolean
-  ): void {
-    if (isNight) {
-      this.scene.environment = this.studioEnvTexture;
-      this.scene.environmentIntensity = 0.14;
-      return;
+  private getSkyPreset(): SkyPresetParams {
+    if (this.weather === 'thunderstorm') {
+      return {
+        zenith: 0x09101c,
+        horizon: 0x1e2d44,
+        ground: 0x0d1219,
+        sun: 0x7ba4d9,
+        cloud: 0x2c3b52,
+        cloudShadow: 0x090e18,
+        cloudCoverage: 0.96,
+        cloudSharpness: 0.72,
+        stars: 0.0,
+      };
     }
+    if (this.weather === 'heavy_rain') {
+      return {
+        zenith: 0x1f2b3a,
+        horizon: 0x475569,
+        ground: 0x1a202c,
+        sun: 0xcbd5e1,
+        cloud: 0x64748b,
+        cloudShadow: 0x243040,
+        cloudCoverage: 0.92,
+        cloudSharpness: 0.65,
+        stars: 0.0,
+      };
+    }
+    if (this.weather === 'snow') {
+      return {
+        zenith: this.timeOfDay === 'night' ? 0x111827 : 0x9fb5cc,
+        horizon: this.timeOfDay === 'night' ? 0x1e293b : 0xe2eaf2,
+        ground: 0xcbd5e1,
+        sun: 0xf8fafc,
+        cloud: 0xeef3f8,
+        cloudShadow: 0x8ea3b8,
+        cloudCoverage: 0.84,
+        cloudSharpness: 0.45,
+        stars: this.timeOfDay === 'night' ? 0.35 : 0.0,
+      };
+    }
+    if (this.timeOfDay === 'night') {
+      return {
+        zenith: 0x040710,
+        horizon: 0x14223a,
+        ground: 0x090d16,
+        sun: 0x93c5fd,
+        cloud: 0x1b273c,
+        cloudShadow: 0x090f1d,
+        cloudCoverage: this.weather === 'cloudy' ? 0.55 : 0.16,
+        cloudSharpness: 0.45,
+        stars: this.weather === 'sunny' || this.weather === 'dynamic' ? 1.0 : 0.25,
+      };
+    }
+    if (this.timeOfDay === 'sunset' || this.timeOfDay === 'sunrise') {
+      const isSunset = this.timeOfDay === 'sunset';
+      return {
+        zenith: isSunset ? 0x1e3562 : 0x29528a,
+        horizon: isSunset ? 0xee8544 : 0xf4a969,
+        ground: 0x2e211b,
+        sun: isSunset ? 0xff9a4a : 0xffbb73,
+        cloud: isSunset ? 0xffb37d : 0xffd2a6,
+        cloudShadow: isSunset ? 0x5c3645 : 0x62506b,
+        cloudCoverage: this.weather === 'sunny' ? 0.24 : 0.62,
+        cloudSharpness: 0.60,
+        stars: 0.0,
+      };
+    }
+    if (this.weather === 'overcast' || this.weather === 'light_rain' || this.weather === 'foggy') {
+      return {
+        zenith: 0x4b5f78,
+        horizon: 0x94a3b8,
+        ground: 0x2c323a,
+        sun: 0xe2e8f0,
+        cloud: 0xcbd5e1,
+        cloudShadow: 0x5b6b7f,
+        cloudCoverage: 0.80,
+        cloudSharpness: 0.55,
+        stars: 0.0,
+      };
+    }
+    if (this.weather === 'cloudy') {
+      return {
+        zenith: 0x286cb8,
+        horizon: 0xc2daf0,
+        ground: 0x353b42,
+        sun: 0xfff3d6,
+        cloud: 0xf8fafc,
+        cloudShadow: 0x7c90a8,
+        cloudCoverage: 0.56,
+        cloudSharpness: 0.62,
+        stars: 0.0,
+      };
+    }
+    // Crisp clear morning / afternoon skybox
+    return {
+      zenith: this.timeOfDay === 'morning' ? 0x1e74d4 : 0x1664c9,
+      horizon: this.timeOfDay === 'morning' ? 0xc8e4fb : 0xbde0fa,
+      ground: 0x383e48,
+      sun: 0xfff6dc,
+      cloud: 0xffffff,
+      cloudShadow: 0x9cb3cc,
+      cloudCoverage: this.weather === 'dynamic' ? 0.28 : 0.14,
+      cloudSharpness: 0.62,
+      stars: 0.0,
+    };
+  }
 
+  private bakeSkyEnvironment(preset: SkyPresetParams, sunDir: THREE.Vector3, isNight: boolean): void {
     const envScene = new THREE.Scene();
-    const envSky = new Sky();
-    envSky.scale.setScalar(100);
-    const u = envSky.material.uniforms;
-    u['turbidity'].value = turbidity;
-    u['rayleigh'].value = rayleigh;
-    u['mieCoefficient'].value = 0.003;
-    u['mieDirectionalG'].value = 0.85;
-    u['sunPosition'].value.copy(sunDir);
-    envScene.add(envSky);
-
-    // Add realistic sunlit tarmac ground bounce hemisphere so metallic/clearcoat sidepods never reflect black void
-    const envGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(220, 220),
-      new THREE.MeshBasicMaterial({ color: 0x383e48, side: THREE.DoubleSide })
-    );
-    envGround.rotation.x = -Math.PI / 2;
-    envGround.position.y = -2.0;
-    envScene.add(envGround);
+    const envDome = createPhotorealSkyDome(120);
+    applySkyPreset(envDome.uniforms, preset, sunDir);
+    envScene.add(envDome.mesh);
 
     this.skyEnvTarget?.dispose();
-    this.skyEnvTarget = this.pmrem.fromScene(envScene, 0.03);
+    this.skyEnvTarget = this.pmrem.fromScene(envScene, 0.025);
     this.scene.environment = this.skyEnvTarget.texture;
-    // Match showroom reflection richness so car paint, rims, and clearcoat look consistent on track
-    this.scene.environmentIntensity = this.weather === 'sunny' ? 0.92 : 0.85;
+    // Rich clearcoat, rim, and wet-asphalt reflections matched to current sky & weather
+    this.scene.environmentIntensity = isNight
+      ? 0.32
+      : this.weather === 'thunderstorm'
+      ? 0.55
+      : this.isRaining()
+      ? 0.92
+      : this.weather === 'sunny'
+      ? 0.98
+      : 0.88;
   }
 
   private applyLighting(drawDistance: number): void {
@@ -476,22 +566,13 @@ export class WeatherSystem {
     this.baseHemiIntensity = hemiIntensity;
     this.baseSunIntensity = sunIntensity;
 
-    // Show physical Sky dome + visible glowing Sun during daytime
+    // Show photoreal atmospheric Skybox Dome across all weather & times of day
     const isDaytime = this.timeOfDay !== 'night';
-    const showSkyDome =
-      isDaytime &&
-      this.weather !== 'heavy_rain' &&
-      this.weather !== 'thunderstorm' &&
-      this.weather !== 'foggy';
-    this.sky.visible = showSkyDome;
-    if (showSkyDome) {
-      const uniforms = this.sky.material.uniforms;
-      uniforms['turbidity'].value = turbidity;
-      uniforms['rayleigh'].value = rayleigh;
-      uniforms['mieCoefficient'].value = this.weather === 'sunny' ? 0.002 : 0.0055;
-      uniforms['mieDirectionalG'].value = 0.88;
-      uniforms['sunPosition'].value.copy(this.sunDirection);
-    }
+    const preset = this.getSkyPreset();
+    this.skyMesh.visible = true;
+    applySkyPreset(this.skyUniforms, preset, this.sunDirection);
+    void turbidity;
+    void rayleigh;
 
     const showSunDisc = isDaytime && (this.weather === 'sunny' || this.weather === 'cloudy' || this.weather === 'dynamic');
     this.sunGroup.visible = showSunDisc;
@@ -505,8 +586,8 @@ export class WeatherSystem {
       (this.sunGlow.material as THREE.SpriteMaterial).opacity = this.weather === 'sunny' ? 0.96 : 0.48;
     }
 
-    // Bake realistic directional sky IBL into scene.environment
-    this.bakeSkyEnvironment(turbidity, rayleigh, this.sunDirection, !isDaytime);
+    // Bake realistic skybox clouds, horizon scattering & ground bounce into scene.environment IBL
+    this.bakeSkyEnvironment(preset, this.sunDirection, !isDaytime);
 
     this.rainPoints.visible = this.isRaining();
     this.snowPoints.visible = this.isSnowing();
@@ -625,6 +706,12 @@ export class WeatherSystem {
     trackDistFn?: (x: number, z: number) => number,
     forwardDir?: THREE.Vector3
   ): void {
+    // Keep skybox centered on car and animate drifting clouds / storm flashes
+    this.skyElapsed += dt;
+    this.skyMesh.position.copy(focusPos);
+    this.skyUniforms.uTime.value = this.skyElapsed;
+    this.skyUniforms.uFlash.value = this.isThunderstorm() ? this.lightningFlash * 0.65 : 0;
+
     // Anchor visible Sun infinitely far relative to player camera so it stays fixed on the sky dome
     if (this.sunGroup.visible) {
       this.sunGroup.position.copy(focusPos).addScaledVector(this.sunDirection, 850);

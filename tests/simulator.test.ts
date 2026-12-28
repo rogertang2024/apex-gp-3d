@@ -635,8 +635,9 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       const ps = new ParticleSystem(scene);
       const fireObj = scene.getObjectByName('engine-fire') as THREE.Points;
       expect(fireObj).toBeTruthy();
-      const fireMat = fireObj.material as THREE.PointsMaterial;
-      expect(fireMat.isPointsMaterial).toBe(true);
+      const fireMat = fireObj.material as THREE.ShaderMaterial;
+      expect(fireMat.isShaderMaterial).toBe(true);
+      expect(fireMat.uniforms?.uMap?.value).toBeTruthy();
       expect(fireMat.blending).toBe(THREE.AdditiveBlending);
 
       const pos = new THREE.Vector3(0, 0.4, 1.7);

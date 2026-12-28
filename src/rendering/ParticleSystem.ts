@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSoftPuffTexture } from '../utils/textures';
+import { createFireFlipbookTexture, createSmokeFlipbookTexture } from '../utils/textures';
 
 interface PuffParticle {
   x: number;
@@ -114,6 +114,9 @@ export class ParticleSystem {
   private maxPuffs = 360;
   private puffPositions: Float32Array;
   private puffColors: Float32Array;
+  private puffFrames: Float32Array;
+  private puffRots: Float32Array;
+  private puffSizes: Float32Array;
   private puffGeo: THREE.BufferGeometry;
   private puffPoints: THREE.Points;
   private nextPuffIdx = 0;
@@ -138,6 +141,9 @@ export class ParticleSystem {
   private maxFires = 180;
   private firePositions: Float32Array;
   private fireColors: Float32Array;
+  private fireFrames: Float32Array;
+  private fireRots: Float32Array;
+  private fireSizes: Float32Array;
   private fireGeo: THREE.BufferGeometry;
   private firePoints: THREE.Points;
   private nextFireIdx = 0;
@@ -145,28 +151,78 @@ export class ParticleSystem {
   private dummy = new THREE.Object3D();
 
   constructor(scene: THREE.Scene) {
-    // 1. Soft organic dust / tire smoke / water spray puffs (radial alpha texture, zero squares)
+    // 1. Animated 4x4 flipbook billowing smoke / dust / spray (organic curling wisps, zero flat circles)
     this.puffPositions = new Float32Array(this.maxPuffs * 3);
     this.puffColors = new Float32Array(this.maxPuffs * 3);
+    this.puffFrames = new Float32Array(this.maxPuffs);
+    this.puffRots = new Float32Array(this.maxPuffs);
+    this.puffSizes = new Float32Array(this.maxPuffs);
 
     for (let i = 0; i < this.maxPuffs; i++) {
       this.puffPositions[i * 3 + 1] = -999;
+      this.puffSizes[i] = 1.8;
       this.puffs.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, r: 1, g: 1, b: 1 });
     }
 
     this.puffGeo = new THREE.BufferGeometry();
     this.puffGeo.setAttribute('position', new THREE.BufferAttribute(this.puffPositions, 3));
     this.puffGeo.setAttribute('color', new THREE.BufferAttribute(this.puffColors, 3));
+    this.puffGeo.setAttribute('aFrame', new THREE.BufferAttribute(this.puffFrames, 1));
+    this.puffGeo.setAttribute('aRot', new THREE.BufferAttribute(this.puffRots, 1));
+    this.puffGeo.setAttribute('aSize', new THREE.BufferAttribute(this.puffSizes, 1));
 
-    const puffMat = new THREE.PointsMaterial({
-      size: 1.85,
-      map: createSoftPuffTexture(),
-      vertexColors: true,
+    const puffMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: createSmokeFlipbookTexture() },
+        uOpacity: { value: 0.72 },
+      },
+      vertexShader: `
+        attribute vec3 color;
+        attribute float aFrame;
+        attribute float aRot;
+        attribute float aSize;
+        varying vec3 vColor;
+        varying float vFrame;
+        varying float vRot;
+        void main() {
+          vColor = color;
+          vFrame = aFrame;
+          vRot = aRot;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = clamp(aSize * (340.0 / max(1.0, -mvPos.z)), 2.0, 220.0);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying float vFrame;
+        varying float vRot;
+        vec4 sampleFlipbook(float idx, vec2 localUv) {
+          float f = mod(floor(idx), 16.0);
+          float col = mod(f, 4.0);
+          float row = floor(f / 4.0);
+          vec2 uv = (vec2(col, row) + clamp(localUv, 0.02, 0.98)) * 0.25;
+          return texture2D(uMap, uv);
+        }
+        void main() {
+          vec2 centered = gl_PointCoord - 0.5;
+          float c = cos(vRot);
+          float s = sin(vRot);
+          vec2 rotUv = vec2(centered.x * c - centered.y * s, centered.x * s + centered.y * c) + 0.5;
+          float f0 = floor(vFrame);
+          float blend = fract(vFrame);
+          vec4 t0 = sampleFlipbook(f0, rotUv);
+          vec4 t1 = sampleFlipbook(f0 + 1.0, rotUv);
+          vec4 tex = mix(t0, t1, blend);
+          float alpha = tex.a * uOpacity;
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(tex.rgb * vColor, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.68,
-      alphaTest: 0.01,
       depthWrite: false,
-      sizeAttenuation: true,
     });
 
     this.puffPoints = new THREE.Points(this.puffGeo, puffMat);
@@ -272,26 +328,76 @@ export class ParticleSystem {
       scene.add(inst);
     }
 
-    // 5. Additive engine-fire flames (glowing yellow -> orange -> red) when car integrity drops under 15%
+    // 5. Animated 4x4 flipbook additive engine-fire flames (curling yellow -> orange -> crimson)
     this.firePositions = new Float32Array(this.maxFires * 3);
     this.fireColors = new Float32Array(this.maxFires * 3);
+    this.fireFrames = new Float32Array(this.maxFires);
+    this.fireRots = new Float32Array(this.maxFires);
+    this.fireSizes = new Float32Array(this.maxFires);
     for (let i = 0; i < this.maxFires; i++) {
       this.firePositions[i * 3 + 1] = -999;
+      this.fireSizes[i] = 1.65;
       this.fires.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.4, r: 1, g: 0.6, b: 0.1 });
     }
     this.fireGeo = new THREE.BufferGeometry();
     this.fireGeo.setAttribute('position', new THREE.BufferAttribute(this.firePositions, 3));
     this.fireGeo.setAttribute('color', new THREE.BufferAttribute(this.fireColors, 3));
-    const fireMat = new THREE.PointsMaterial({
-      size: 1.45,
-      map: createSoftPuffTexture(),
-      vertexColors: true,
+    this.fireGeo.setAttribute('aFrame', new THREE.BufferAttribute(this.fireFrames, 1));
+    this.fireGeo.setAttribute('aRot', new THREE.BufferAttribute(this.fireRots, 1));
+    this.fireGeo.setAttribute('aSize', new THREE.BufferAttribute(this.fireSizes, 1));
+    const fireMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: createFireFlipbookTexture() },
+        uOpacity: { value: 0.96 },
+      },
+      vertexShader: `
+        attribute vec3 color;
+        attribute float aFrame;
+        attribute float aRot;
+        attribute float aSize;
+        varying vec3 vColor;
+        varying float vFrame;
+        varying float vRot;
+        void main() {
+          vColor = color;
+          vFrame = aFrame;
+          vRot = aRot;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = clamp(aSize * (360.0 / max(1.0, -mvPos.z)), 2.0, 220.0);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying float vFrame;
+        varying float vRot;
+        vec4 sampleFlipbook(float idx, vec2 localUv) {
+          float f = mod(floor(idx), 16.0);
+          float col = mod(f, 4.0);
+          float row = floor(f / 4.0);
+          vec2 uv = (vec2(col, row) + clamp(localUv, 0.02, 0.98)) * 0.25;
+          return texture2D(uMap, uv);
+        }
+        void main() {
+          vec2 centered = gl_PointCoord - 0.5;
+          float c = cos(vRot);
+          float s = sin(vRot);
+          vec2 rotUv = vec2(centered.x * c - centered.y * s, centered.x * s + centered.y * c) + 0.5;
+          float f0 = floor(vFrame);
+          float blend = fract(vFrame);
+          vec4 t0 = sampleFlipbook(f0, rotUv);
+          vec4 t1 = sampleFlipbook(f0 + 1.0, rotUv);
+          vec4 tex = mix(t0, t1, blend);
+          float alpha = tex.a * uOpacity;
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(tex.rgb * vColor * 1.25, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.92,
-      alphaTest: 0.01,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      sizeAttenuation: true,
     });
     this.firePoints = new THREE.Points(this.fireGeo, fireMat);
     this.firePoints.name = 'engine-fire';
@@ -446,6 +552,7 @@ export class ParticleSystem {
         p.vy = Math.max(0.15, p.vy - 1.4 * dt);
 
         const fade = Math.max(0, p.life / p.maxLife);
+        const age = 1.0 - fade;
         this.puffPositions[i * 3] = p.x;
         this.puffPositions[i * 3 + 1] = p.life > 0 ? p.y : -999;
         this.puffPositions[i * 3 + 2] = p.z;
@@ -453,10 +560,16 @@ export class ParticleSystem {
         this.puffColors[i * 3] = p.r * fade;
         this.puffColors[i * 3 + 1] = p.g * fade;
         this.puffColors[i * 3 + 2] = p.b * fade;
+        this.puffFrames[i] = age * 15.0;
+        this.puffRots[i] = i * 0.7 + age * 1.4;
+        this.puffSizes[i] = 1.45 + age * 2.15;
       }
     }
     this.puffGeo.attributes.position.needsUpdate = true;
     this.puffGeo.attributes.color.needsUpdate = true;
+    this.puffGeo.attributes.aFrame.needsUpdate = true;
+    this.puffGeo.attributes.aRot.needsUpdate = true;
+    this.puffGeo.attributes.aSize.needsUpdate = true;
 
     let pebblesDirty = false;
     for (let i = 0; i < this.maxPebbles; i++) {
@@ -575,6 +688,7 @@ export class ParticleSystem {
         f.vy += 1.2 * dt;
 
         const ratio = Math.max(0, f.life / f.maxLife);
+        const age = 1.0 - ratio;
         this.firePositions[i * 3] = f.x;
         this.firePositions[i * 3 + 1] = f.life > 0 ? f.y : -999;
         this.firePositions[i * 3 + 2] = f.z;
@@ -583,11 +697,17 @@ export class ParticleSystem {
         this.fireColors[i * 3] = f.r * Math.min(1, ratio * 1.45);
         this.fireColors[i * 3 + 1] = f.g * ratio * ratio;
         this.fireColors[i * 3 + 2] = f.b * ratio * ratio * ratio;
+        this.fireFrames[i] = (age * 16.0 + (i % 4) * 3.0) % 16.0;
+        this.fireRots[i] = Math.sin(i * 1.3 + age * 4.5) * 0.24;
+        this.fireSizes[i] = 1.85 * (0.55 + ratio * 0.70);
       }
     }
     if (fireDirty) {
       this.fireGeo.attributes.position.needsUpdate = true;
       this.fireGeo.attributes.color.needsUpdate = true;
+      this.fireGeo.attributes.aFrame.needsUpdate = true;
+      this.fireGeo.attributes.aRot.needsUpdate = true;
+      this.fireGeo.attributes.aSize.needsUpdate = true;
     }
   }
 

@@ -1202,10 +1202,12 @@ export function buildCircuit(
     currentWetness = THREE.MathUtils.clamp(wetness, 0, 1);
     atmosphereUniforms.uWetness.value = currentWetness;
     if (currentSnowiness <= 0.01) {
-      wetOverlayMat.color.setHex(0x111827);
-      wetOverlayMat.roughness = 0.08;
-      wetOverlayMat.metalness = 0.6;
-      wetOverlayMat.opacity = currentWetness * 0.22;
+      asphaltMat.envMapIntensity = THREE.MathUtils.lerp(1.25, 2.35, currentWetness);
+      wetOverlayMat.color.setHex(0x162032);
+      wetOverlayMat.roughness = THREE.MathUtils.lerp(0.18, 0.035, currentWetness);
+      wetOverlayMat.metalness = 0.88;
+      wetOverlayMat.envMapIntensity = 2.4;
+      wetOverlayMat.opacity = currentWetness * 0.34;
     }
   }
 
