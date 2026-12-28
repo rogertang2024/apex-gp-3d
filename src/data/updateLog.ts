@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Brightened Thunderstorm ambient, sunlight, skybox, and fog visibility so you can clearly see the road, barriers, and cars between lightning flashes while keeping the moody storm look.',
       'Changed the ERS speed boost rear exhaust effect from orange fire to a glowing electric-blue/cyan nitro jet.',
       'Moved the 50% off Pit Stop button directly into the main menu top navigation bar next to Garage.',
       'Added a Pit Stop button inside the Garage (2× cheaper than trackside pit stops), carried car damage over from race to race alongside fuel, tires, and DRS/ERS boost, and added a rear exhaust flame & spark boost jet while ERS Boost is active.',

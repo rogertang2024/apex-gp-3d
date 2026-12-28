@@ -60,8 +60,8 @@ export class WeatherSystem {
   private lightningFlash = 0;
   private baseHemiIntensity = 0.28;
   private baseSunIntensity = 1.0;
-  private baseStormBg = new THREE.Color(0x0b1220);
-  private flashStormBg = new THREE.Color(0x334d73);
+  private baseStormBg = new THREE.Color(0x1b273a);
+  private flashStormBg = new THREE.Color(0x52719c);
   private tmpSegUp = new THREE.Vector3(0, 1, 0);
   private tmpSegDir = new THREE.Vector3();
   private tmpSegMid = new THREE.Vector3();
@@ -268,14 +268,14 @@ export class WeatherSystem {
   private getSkyPreset(): SkyPresetParams {
     if (this.weather === 'thunderstorm') {
       return {
-        zenith: 0x09101c,
-        horizon: 0x1e2d44,
-        ground: 0x0d1219,
-        sun: 0x7ba4d9,
-        cloud: 0x2c3b52,
-        cloudShadow: 0x090e18,
-        cloudCoverage: 0.96,
-        cloudSharpness: 0.72,
+        zenith: 0x162235,
+        horizon: 0x344a66,
+        ground: 0x1a222d,
+        sun: 0xa4c0e0,
+        cloud: 0x4c627e,
+        cloudShadow: 0x1c2a3e,
+        cloudCoverage: 0.94,
+        cloudSharpness: 0.68,
         stars: 0.0,
       };
     }
@@ -385,7 +385,7 @@ export class WeatherSystem {
     this.scene.environmentIntensity = isNight
       ? 0.34
       : this.weather === 'thunderstorm'
-      ? 0.58
+      ? 0.82
       : this.isRaining()
       ? 0.96
       : this.weather === 'sunny'
@@ -499,14 +499,14 @@ export class WeatherSystem {
       fogFar *= 0.52;
       this.wetness = 1.0;
     } else if (this.weather === 'thunderstorm') {
-      skyColor = 0x0b1220;
-      sunColor = 0x94a3b8;
-      sunIntensity = 0.28;
-      hemiSky = 0x1e293b;
-      hemiGround = 0x090c12;
-      hemiIntensity = 0.18;
-      fogFar *= 0.45;
-      turbidity = 14.0;
+      skyColor = 0x1b273a;
+      sunColor = 0xb8cbe0;
+      sunIntensity = 1.05;
+      hemiSky = 0x526b8c;
+      hemiGround = 0x1e2530;
+      hemiIntensity = 0.62;
+      fogFar *= 0.62;
+      turbidity = 12.0;
       this.wetness = 1.0;
     } else if (this.weather === 'snow') {
       skyColor = this.timeOfDay === 'night' ? 0x111827 : 0xdbe6f0;
@@ -548,7 +548,7 @@ export class WeatherSystem {
         this.weather === 'foggy'
           ? 0.0044
           : this.weather === 'thunderstorm'
-          ? 0.0022
+          ? 0.0014
           : this.weather === 'heavy_rain'
           ? 0.0018
           : this.weather === 'snow'
