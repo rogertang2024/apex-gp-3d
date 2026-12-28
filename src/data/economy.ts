@@ -72,7 +72,8 @@ export function calculateRaceTokens(
   position: number,
   totalCars: number,
   difficulty: DifficultyLevel,
-  mode: GameMode
+  mode: GameMode,
+  isMultiplayer = false
 ): number {
   const clampedTotal = Math.max(1, Math.floor(totalCars));
   const clampedPos = Math.max(1, Math.min(clampedTotal, Math.floor(position)));
@@ -80,9 +81,15 @@ export function calculateRaceTokens(
 
   const baseTokens = 40 + Math.round(placeRatio * 140);
   const diffMult = DIFFICULTY_MULTIPLIERS[difficulty] ?? 1.0;
-  const modeMult = mode === 'practice' || mode === 'timetrial' ? 0.5 : 1.0;
+  const modeMult =
+    mode === 'championship'
+      ? 1.6
+      : mode === 'practice' || mode === 'timetrial'
+      ? 0.5
+      : 1.0;
+  const mpMult = isMultiplayer ? 1.5 : 1.0;
 
-  return Math.max(10, Math.round(baseTokens * diffMult * modeMult));
+  return Math.max(10, Math.round(baseTokens * diffMult * modeMult * mpMult));
 }
 
 export interface PitServiceCosts {

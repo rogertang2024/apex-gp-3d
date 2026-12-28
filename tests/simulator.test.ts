@@ -884,8 +884,12 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     const p1Expert = calculateRaceTokens(1, 8, 'expert', 'grandprix');
     const p1Beginner = calculateRaceTokens(1, 8, 'beginner', 'grandprix');
     const p8Expert = calculateRaceTokens(8, 8, 'expert', 'grandprix');
+    const p1Champ = calculateRaceTokens(1, 8, 'expert', 'championship');
+    const p1Mp = calculateRaceTokens(1, 8, 'expert', 'grandprix', true);
     expect(p1Expert).toBeGreaterThan(p1Beginner);
     expect(p1Expert).toBeGreaterThan(p8Expert);
+    expect(p1Champ).toBeGreaterThan(p1Expert);
+    expect(p1Mp).toBeGreaterThan(p1Expert);
 
     const base = CAR_CATALOG[0];
     const upgraded = applyCarUpgrades(base, {

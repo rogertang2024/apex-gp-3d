@@ -1011,7 +1011,15 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
 
   // AI Racers (with kinematic Rapier colliders)
   if (activeAiCount > 0) {
-    aiRacers = createAiRacers(scene, circ, CAR_CATALOG, activeAiCount, difficulty, world);
+    aiRacers = createAiRacers(
+      scene,
+      circ,
+      CAR_CATALOG,
+      activeAiCount,
+      difficulty,
+      world,
+      selectedMode === 'championship'
+    );
     for (const ai of aiRacers) ai.visuals.setSnowiness(raceSnowiness);
   }
 
@@ -1116,7 +1124,13 @@ function finishSession(position: number): void {
   persistCurrentResourcesAndReplay();
 
   const totalCars = Math.max(1, aiRacers.length + remoteCars.size + 1);
-  const earnedTokens = calculateRaceTokens(position, totalCars, difficulty, selectedMode);
+  const earnedTokens = calculateRaceTokens(
+    position,
+    totalCars,
+    difficulty,
+    selectedMode,
+    netSession.isActive
+  );
   const newBalance = StorageManager.addTokens(earnedTokens);
   updateTokenDisplays();
 

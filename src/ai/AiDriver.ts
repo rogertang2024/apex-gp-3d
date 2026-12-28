@@ -78,10 +78,12 @@ export function createAiRacers(
   specs: CarSpec[],
   count: number,
   difficulty: DifficultyLevel,
-  world?: RAPIER.World
+  world?: RAPIER.World,
+  isChampionship = false
 ): AiRacer[] {
   const racers: AiRacer[] = [];
-  const diffScale = DIFFICULTY_SPEED_SCALE[difficulty];
+  // Championship rounds boost AI race pace for a stiffer title challenge
+  const diffScale = DIFFICULTY_SPEED_SCALE[difficulty] * (isChampionship ? 1.07 : 1.0);
 
   for (let i = 0; i < count; i++) {
     const spec = specs[i % specs.length];
