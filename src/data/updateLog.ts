@@ -1,0 +1,71 @@
+export interface UpdateLogDay {
+  date: string; // e.g. '2026-12-27'
+  label: string; // Human-readable day header
+  updates: string[];
+}
+
+/**
+ * Chronological update log (newest day first).
+ * Days with no updates are skipped automatically.
+ * Whenever a new update is pushed, add it to that day's entry here.
+ */
+export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
+  {
+    date: '2026-12-27',
+    label: 'December 27, 2026',
+    updates: [
+      'Added this Update Log panel in the top navigation bar (between Replays and RACE), grouped by day.',
+      'Added snow coverage across the asphalt road, shoulders, and terrain, constant wrap-around snowfall, and stronger visual wear/deflation on damaged tires.',
+      'Synced remote tire wear visuals and the recovery tow truck across online multiplayer.',
+      'Removed the line of water spray behind cars in rain, added the new Snow weather option, made rain slippery, and added snow rolling friction.',
+      'Added the 100 km/h recovery tow truck rescue when fuel or tire health reaches 0%, plus progressive visual tire wear.',
+      'Fixed Watch Replay so wheels stay attached, damage matches live racing, and smoke, fire, and shadows play back.',
+      'Slightly boosted AI race pace and eased AI smoke/fire slowdowns for tighter races.',
+      'Eased player smoke and fire penalties and removed constant one-sided steering pull.',
+      'Made the player car 1.1× harder to damage and slightly easier to control on smoke and fire.',
+      'Turned all four pit-crew mechanics in every pit stop to face directly toward the car.',
+    ],
+  },
+  {
+    date: '2026-12-24',
+    label: 'December 24, 2026',
+    updates: [
+      'Set all pit stop services to 1.0s, paused AI during offline pit stops, and extended fuel capacity to 2.5 laps.',
+      'Scaled 200+ km/h car collisions for real impact shock and locked player/AI damage in exact lockstep.',
+      'Added a Main Pit Stop at the start/finish straight with a multi-select service menu (Fuel, Tires, Repair), 2-lap tires, and HUD bars.',
+      'Balanced player and AI damage curves so ~5 solid bumps trigger smoke and catching fire takes much longer.',
+      'Fixed high-speed AI collision damage loss, boosted spark showers, and sped up AI smoke/damage feedback.',
+      'Gave AI cars equal collision damage parity and added barrier-push damage for AI.',
+      'Stabilized AI race starts to hold grid lanes cleanly without left-right lane weaving.',
+      'Replaced flat black plate debris with sculpted, livery-colored F1 car parts (endplates, aero flaps, shards, suspension struts).',
+      'Restored additive glowing fire and wrapped auto-fitted team brand lettering onto the 3D rear-wing flap.',
+      'Localized damage smoke and fire to actual impact zones (front nose, sidepods, or rear) with dynamic flickering firelight.',
+      'Added visible 3D car damage: vertex dents, crumpled nose/tail, metallic scratches, scorch marks, broken aero, and bent wheel camber.',
+    ],
+  },
+  {
+    date: '2026-12-23',
+    label: 'December 23, 2026',
+    updates: [
+      'Tuned auto-repair checkpoints to +15% repair and made smoking/burning cars harder to control.',
+      'Tuned auto-repair checkpoints to +25% partial repair with progressive smoke/fire handling degradation.',
+      'Added auto-repair checkpoints at 25%, 50%, and 75% of the lap with overhead arches, popups, and minimap markers.',
+      'Added drive-in trackside Repair Stop bays with animated pit crew and full 3-second repair.',
+      'Added glowing engine fire, embers, and ON FIRE alert when car integrity drops below 15%.',
+      'Made race car damage permanent (unrepairable by resetting) and added engine smoke on heavy damage.',
+      'Synced 3D wing/bodywork damage, engine smoke, and reverse motion across online multiplayer.',
+      'Removed team radio and added barricade/car collision physics with 3D wing and bodywork damage.',
+      'Streamlined the bottom racing HUD, removed the bottom-left trace graph, and upgraded the F1 broadcast minimap.',
+      'Hid speed wind lines in top camera view and enabled brake-to-reverse driving.',
+      'Matched car model, ride height, IBL reflections, and lighting between the garage showroom and race track.',
+      'Added 4-player online WebRTC multiplayer, Vite code-splitting, and Rapier RigidBody compatibility fix.',
+    ],
+  },
+  {
+    date: '2026-12-17',
+    label: 'December 17, 2026',
+    updates: [
+      'Initial release: Apex GP 3D Formula 1 Racing Simulator with Rapier physics, 18 F1-inspired circuits, garage customization, AI racers, weather, replay, and F1 audio.',
+    ],
+  },
+];

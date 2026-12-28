@@ -39,6 +39,7 @@ import { InputManager } from './controls/InputManager';
 import { GarageShowroom } from './customization/GaragePreview';
 import { AiRacer, createAiRacers, PlayerObstructionTarget } from './ai/AiDriver';
 import { ReplayRecorder } from './replay/ReplayRecorder';
+import { UPDATE_LOG_ENTRIES } from './data/updateLog';
 import { getPresetGraphics, StorageManager } from './storage/StorageManager';
 import { NetSession } from './multiplayer/NetSession';
 import { RemoteCar } from './multiplayer/RemoteCar';
@@ -3192,6 +3193,26 @@ function animate(now: number): void {
 }
 
 // --- Bootstrap ---
+function renderUpdateLog(): void {
+  const listEl = document.getElementById('update-log-list');
+  if (!listEl) return;
+  const nonEmptyDays = UPDATE_LOG_ENTRIES.filter((day) => day.updates.length > 0);
+  listEl.innerHTML = nonEmptyDays
+    .map(
+      (day) => `
+      <div class="update-day-card">
+        <div class="update-day-header">
+          <strong>${day.label}</strong>
+          <span class="update-day-count mono">${day.updates.length} ${day.updates.length === 1 ? 'UPDATE' : 'UPDATES'}</span>
+        </div>
+        <ul class="update-items">
+          ${day.updates.map((u) => `<li>${u}</li>`).join('')}
+        </ul>
+      </div>`
+    )
+    .join('');
+}
+
 async function bootstrap(): Promise<void> {
   weatherSystem.setMenuMode(true);
   loadingProgress.style.width = '40%';
@@ -3212,6 +3233,7 @@ async function bootstrap(): Promise<void> {
   renderSavedDesigns();
   renderCircuitList();
   updateMenuSummary();
+  renderUpdateLog();
 
   garageShowroom.showCar(initialSpec, currentCustomization);
 

@@ -1113,6 +1113,57 @@ html, body, #app {
   font-size: 15px;
 }
 
+/* Update Log Panel */
+.update-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.update-day-card {
+  background: rgba(15, 20, 30, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-left: 3px solid var(--f1-red);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+.update-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.update-day-header strong {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+}
+.update-day-count {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.update-items {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+.update-items li::marker {
+  color: var(--f1-red);
+}
+
 kbd {
   display: inline-flex;
   align-items: center;

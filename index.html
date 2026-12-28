@@ -45,6 +45,7 @@
           <button class="nav-btn" data-panel="panel-settings">Settings</button>
           <button class="nav-btn" data-panel="panel-controls">Controls</button>
           <button class="nav-btn" data-panel="panel-replay">Replays</button>
+          <button class="nav-btn" data-panel="panel-updates">Update Log</button>
           <button class="nav-btn primary" data-action="start-race">RACE</button>
         </nav>
       </header>
@@ -362,6 +363,18 @@
           </div>
           <p id="replay-info" style="color:#94a3b8;margin-bottom:14px;">Complete or drive a session to record a replay.</p>
           <button class="btn-primary" id="btn-launch-replay">Watch Last Session Replay</button>
+        </section>
+
+        <!-- Update Log Drawer -->
+        <section id="panel-updates" class="menu-panel hidden">
+          <div class="panel-header">
+            <div>
+              <span class="panel-kicker">CHANGELOG</span>
+              <h2>Update Log</h2>
+            </div>
+            <button class="btn-close-panel" data-close-panel title="Close">✕</button>
+          </div>
+          <div id="update-log-list" class="update-log-list"></div>
         </section>
       </main>
     </div>
