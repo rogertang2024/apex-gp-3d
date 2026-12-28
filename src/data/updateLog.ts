@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Removed the /100 display and cap from Acceleration, Braking, Handling, Downforce, and Tire Grip so all 10 upgrade levels scale cleanly beyond 100.',
       'Expanded Garage car upgrades to 10 levels per feature (Lv 0/10 → Lv 10/10), with both token balance and per-car upgrades saved permanently across sessions.',
       'Added Token Economy: earn tokens after every race scaled by finishing position out of all cars and AI difficulty (higher place + harder difficulty = more tokens). Spend tokens in the Garage to upgrade all 6 car features (Top Speed, Acceleration, Braking, Handling, Downforce, Tire Grip) up to Lv 10, and pay for Pit Stop fuel, new tires, repairs, and DRS/ERS recharge.',
       'Upgraded smoke and engine fire to animated 4×4 (16-frame) flipbook sprite shaders with curling flames, billowing smoke rotation, frame crossfading, and stronger wet-asphalt reflection sheen in Rain/Thunderstorm.',

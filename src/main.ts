@@ -1183,11 +1183,11 @@ function renderCarStats(car: typeof CAR_CATALOG[0]): void {
 
   const rows: Array<{ key: UpgradeKey; label: string; val: string; pct: number }> = [
     { key: 'topSpeed', label: 'Top Speed', val: `${eff.maxSpeedKmh} km/h`, pct: Math.min(100, (eff.maxSpeedKmh / 380) * 100) },
-    { key: 'acceleration', label: 'Acceleration', val: `${eff.acceleration}/100`, pct: eff.acceleration },
-    { key: 'braking', label: 'Braking', val: `${eff.braking}/100`, pct: eff.braking },
-    { key: 'handling', label: 'Handling', val: `${eff.handling}/100`, pct: eff.handling },
-    { key: 'downforce', label: 'Downforce', val: `${eff.downforce}/100`, pct: eff.downforce },
-    { key: 'tireGrip', label: 'Tire Grip', val: `${eff.tireGrip}/100`, pct: eff.tireGrip },
+    { key: 'acceleration', label: 'Acceleration', val: `${eff.acceleration}`, pct: Math.min(100, (eff.acceleration / 120) * 100) },
+    { key: 'braking', label: 'Braking', val: `${eff.braking}`, pct: Math.min(100, (eff.braking / 120) * 100) },
+    { key: 'handling', label: 'Handling', val: `${eff.handling}`, pct: Math.min(100, (eff.handling / 120) * 100) },
+    { key: 'downforce', label: 'Downforce', val: `${eff.downforce}`, pct: Math.min(100, (eff.downforce / 120) * 100) },
+    { key: 'tireGrip', label: 'Tire Grip', val: `${eff.tireGrip}`, pct: Math.min(100, (eff.tireGrip / 120) * 100) },
   ];
 
   const statsEl = $('car-stats');

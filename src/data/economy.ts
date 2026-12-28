@@ -56,11 +56,11 @@ export function applyCarUpgrades(base: CarSpec, upgrades: CarUpgrades): CarSpec 
     ...base,
     maxSpeedKmh: Math.min(380, Math.round(base.maxSpeedKmh + ts * 3)),
     powerHp: Math.min(1150, Math.round(base.powerHp + ts * 5 + ac * 4)),
-    acceleration: Math.min(100, Math.round(base.acceleration + ac * 1.5)),
-    braking: Math.min(100, Math.round(base.braking + br * 1.5)),
-    handling: Math.min(100, Math.round(base.handling + ha * 1.5)),
-    downforce: Math.min(100, Math.round(base.downforce + df * 1.5)),
-    tireGrip: Math.min(100, Math.round(base.tireGrip + tg * 1.5)),
+    acceleration: Math.round(base.acceleration + ac * 2),
+    braking: Math.round(base.braking + br * 2),
+    handling: Math.round(base.handling + ha * 2),
+    downforce: Math.round(base.downforce + df * 2),
+    tireGrip: Math.round(base.tireGrip + tg * 2),
   };
 }
 
