@@ -358,16 +358,16 @@ export class WeatherSystem {
         stars: 0.0,
       };
     }
-    // Crisp clear morning / afternoon skybox
+    // Crisp clear morning / afternoon skybox (deep vibrant azure, clean bright horizon)
     return {
-      zenith: this.timeOfDay === 'morning' ? 0x1e74d4 : 0x1664c9,
-      horizon: this.timeOfDay === 'morning' ? 0xc8e4fb : 0xbde0fa,
-      ground: 0x383e48,
-      sun: 0xfff6dc,
+      zenith: this.timeOfDay === 'morning' ? 0x1668d6 : 0x0f5ec4,
+      horizon: this.timeOfDay === 'morning' ? 0xc2e2ff : 0xbde0ff,
+      ground: 0x3b4450,
+      sun: 0xfff8e2,
       cloud: 0xffffff,
-      cloudShadow: 0x9cb3cc,
-      cloudCoverage: this.weather === 'dynamic' ? 0.28 : 0.14,
-      cloudSharpness: 0.62,
+      cloudShadow: 0x8ea9c8,
+      cloudCoverage: this.weather === 'dynamic' ? 0.28 : 0.16,
+      cloudSharpness: 0.58,
       stars: 0.0,
     };
   }
@@ -383,14 +383,14 @@ export class WeatherSystem {
     this.scene.environment = this.skyEnvTarget.texture;
     // Rich clearcoat, rim, and wet-asphalt reflections matched to current sky & weather
     this.scene.environmentIntensity = isNight
-      ? 0.32
+      ? 0.34
       : this.weather === 'thunderstorm'
-      ? 0.55
+      ? 0.58
       : this.isRaining()
-      ? 0.92
+      ? 0.96
       : this.weather === 'sunny'
-      ? 0.98
-      : 0.88;
+      ? 1.08
+      : 0.94;
   }
 
   private applyLighting(drawDistance: number): void {
@@ -419,28 +419,28 @@ export class WeatherSystem {
         rayleigh = 3.2;
         break;
       case 'morning':
-        skyColor = 0x7bc2f5;
-        sunColor = 0xfff8e6;
-        sunIntensity = 4.1;
-        hemiSky = 0x9bd0ff;
-        hemiGround = 0x1b1e24;
-        hemiIntensity = 0.30;
-        elevationDeg = 26;
+        skyColor = 0x5eb4f7;
+        sunColor = 0xfff9ec;
+        sunIntensity = 4.6;
+        hemiSky = 0x8fd0ff;
+        hemiGround = 0x22262e;
+        hemiIntensity = 0.34;
+        elevationDeg = 28;
         azimuthDeg = 52;
-        turbidity = 1.6;
-        rayleigh = 1.35;
+        turbidity = 1.4;
+        rayleigh = 1.25;
         break;
       case 'afternoon':
-        skyColor = 0x5eb2f0;
-        sunColor = 0xfff8e8;
-        sunIntensity = 4.55;
-        hemiSky = 0x8ec8ff;
-        hemiGround = 0x1b1e24;
-        hemiIntensity = 0.28;
-        elevationDeg = 34;
+        skyColor = 0x4ca6f2;
+        sunColor = 0xfff8ea;
+        sunIntensity = 5.1;
+        hemiSky = 0x82c4ff;
+        hemiGround = 0x22262e;
+        hemiIntensity = 0.34;
+        elevationDeg = 35;
         azimuthDeg = 28;
-        turbidity = 1.35;
-        rayleigh = 1.2;
+        turbidity = 1.25;
+        rayleigh = 1.15;
         break;
       case 'sunset':
         skyColor = 0xd96b43;
@@ -540,20 +540,20 @@ export class WeatherSystem {
 
     this.scene.background = new THREE.Color(skyColor);
     if (this.weather === 'sunny' || this.weather === 'cloudy' || this.weather === 'dynamic') {
-      const clearNear = this.weather === 'cloudy' ? 320 : 560;
-      const clearFar = Math.max(1650, drawDistance * 2.4);
+      const clearNear = this.weather === 'cloudy' ? 620 : 950;
+      const clearFar = Math.max(2800, drawDistance * 3.8);
       this.scene.fog = new THREE.Fog(hazeColor, clearNear, clearFar);
     } else {
       const fogDensity =
         this.weather === 'foggy'
-          ? 0.0052
+          ? 0.0044
           : this.weather === 'thunderstorm'
-          ? 0.0028
+          ? 0.0022
           : this.weather === 'heavy_rain'
-          ? 0.0024
-          : this.weather === 'snow'
           ? 0.0018
-          : 0.00145;
+          : this.weather === 'snow'
+          ? 0.0014
+          : 0.0011;
       this.scene.fog = new THREE.FogExp2(hazeColor, fogDensity);
     }
     void fogNear;

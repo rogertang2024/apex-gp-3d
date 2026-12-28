@@ -120,7 +120,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = graphics.shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.28;
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -183,9 +183,9 @@ gtaoPass.render = (rend, writeBuffer, readBuffer, deltaTime, maskActive) => {
 composer.addPass(gtaoPass);
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.08,
-  0.32,
-  1.15
+  0.045,
+  0.24,
+  1.35
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());

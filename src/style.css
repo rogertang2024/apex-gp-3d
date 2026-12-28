@@ -1616,3 +1616,82 @@ kbd {
   border: 1px solid rgba(251, 191, 36, 0.4);
   color: #fde68a;
 }
+
+/* ================================================================
+   AAA MOTORSPORT VISUAL & HUD POLISH (F1 25 / GT7 / Forza Aesthetic)
+   ================================================================ */
+.top-bar {
+  background: linear-gradient(180deg, rgba(6, 8, 13, 0.94) 0%, rgba(7, 10, 16, 0.78) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+}
+
+.nav-btn {
+  border-radius: 5px;
+  letter-spacing: 0.04em;
+  transition: background 0.14s, color 0.14s, border-color 0.14s, transform 0.12s;
+}
+
+.nav-btn.primary,
+.hero-launch-btn,
+.btn-primary {
+  background: linear-gradient(135deg, #e10600 0%, #ff2b1c 100%);
+  border-color: rgba(255, 110, 90, 0.55);
+  box-shadow: 0 8px 24px rgba(225, 6, 0, 0.38);
+}
+
+.broadcast-tower {
+  background: linear-gradient(180deg, rgba(7, 9, 14, 0.92), rgba(9, 12, 18, 0.84));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2px solid var(--f1-red);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(18px);
+}
+
+.minimap-panel {
+  background: linear-gradient(180deg, rgba(7, 9, 14, 0.90), rgba(9, 12, 18, 0.80));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(18px);
+}
+
+.dock-shell {
+  background: linear-gradient(180deg, rgba(10, 13, 20, 0.92), rgba(6, 8, 12, 0.94));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 2px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+}
+
+.gear-hero {
+  background: linear-gradient(180deg, #ef130c 0%, #b30500 100%);
+  box-shadow: 0 0 22px rgba(225, 6, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.speed-value {
+  text-shadow: 0 0 16px rgba(255, 255, 255, 0.18);
+  letter-spacing: -0.02em;
+}
+
+.menu-panel {
+  background: linear-gradient(180deg, rgba(9, 12, 18, 0.94), rgba(6, 8, 13, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2px solid var(--f1-red);
+  box-shadow: 0 26px 68px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(20px);
+}
+
+.select-card {
+  transition: transform 0.14s, border-color 0.14s, background 0.14s;
+}
+
+.select-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.select-card.selected {
+  border-color: var(--f1-red);
+  box-shadow: 0 0 0 1px rgba(225, 6, 0, 0.45), 0 10px 26px rgba(225, 6, 0, 0.18);
+}

@@ -9,7 +9,7 @@ const BroadcastSpeedShader = {
   uniforms: {
     tDiffuse: { value: null },
     uBlurStrength: { value: 0.0 },
-    uVignette: { value: 0.24 },
+    uVignette: { value: 0.14 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -42,17 +42,21 @@ const BroadcastSpeedShader = {
         col = texture2D(tDiffuse, vUv);
       }
 
-      // Broadcast AgX color grading: clean shadow depth, natural filmic saturation, & gentle vignette
+      // AAA motorsport color grading: crisp blacks, rich natural saturation, bright daylight clarity
       float luma = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));
-      // Subtle cool shadow balance + warm daylight midtones (broadcast camera look)
-      vec3 shadowTint = vec3(0.965, 0.985, 1.025);
-      vec3 highTint = vec3(1.015, 1.005, 0.985);
-      col.rgb *= mix(shadowTint, highTint, smoothstep(0.15, 0.78, luma));
-      // Natural vibrance lift without clipping reds
-      col.rgb = mix(vec3(luma), col.rgb, 1.08);
-      // Gentle S-curve micro-contrast
-      col.rgb = mix(col.rgb, smoothstep(0.0, 1.0, col.rgb), 0.07);
-      float vig = 1.0 - smoothstep(0.46, 1.12, dist) * uVignette;
+      vec3 shadowTint = vec3(0.955, 0.98, 1.03);
+      vec3 highTint = vec3(1.02, 1.01, 0.98);
+      col.rgb *= mix(shadowTint, highTint, smoothstep(0.14, 0.80, luma));
+      // Selective vibrance lift — brings out rich greens, cobalt skies & team liveries naturally
+      float maxC = max(col.r, max(col.g, col.b));
+      float minC = min(col.r, min(col.g, col.b));
+      float sat = maxC - minC;
+      float vib = 1.0 + (1.0 - sat) * 0.22;
+      col.rgb = mix(vec3(luma), col.rgb, min(1.26, 1.12 * vib));
+      // Crisp filmic S-curve micro-contrast to eliminate greyish haze
+      col.rgb = mix(col.rgb, smoothstep(0.0, 1.0, col.rgb), 0.14);
+      col.rgb = max(vec3(0.0), (col.rgb - 0.006) * 1.02);
+      float vig = 1.0 - smoothstep(0.54, 1.18, dist) * uVignette;
       col.rgb *= vig;
       gl_FragColor = col;
     }

@@ -85,26 +85,26 @@ export class CameraController {
     this.smoothRoll += (targetRoll - this.smoothRoll) * Math.min(1, dt * 8);
 
     if (this.mode === 'chase') {
-      const speedPullback = Math.min(1.2, (speedMs / 90) * 1.2) + (ersActive ? 0.35 : 0);
+      const speedPullback = Math.min(1.35, (speedMs / 90) * 1.35) + (ersActive ? 0.38 : 0);
       const roadBuzz = speedMs > 8 ? Math.sin(nowT * 0.065) * 0.006 * Math.min(1, speedMs / 70) : 0;
-      const gShiftLat = THREE.MathUtils.clamp(-latG * 0.16, -0.55, 0.55);
-      const brakeDiveY = THREE.MathUtils.clamp(-longG * 0.04, -0.14, 0.12);
+      const gShiftLat = THREE.MathUtils.clamp(-latG * 0.19, -0.62, 0.62);
+      const brakeDiveY = THREE.MathUtils.clamp(-longG * 0.045, -0.15, 0.13);
       const desiredPos = carPos.clone()
         .addScaledVector(forward, -(this.chaseDistance + speedPullback))
         .addScaledVector(right, gShiftLat + shakeX)
-        .add(new THREE.Vector3(0, 1.85 + roadBuzz + curbJolt + brakeDiveY + shakeY, 0));
+        .add(new THREE.Vector3(0, 1.62 + roadBuzz + curbJolt + brakeDiveY + shakeY, 0));
       const desiredLook = carPos.clone()
-        .addScaledVector(forward, 9.5)
-        .addScaledVector(right, -gShiftLat * 0.35)
-        .add(new THREE.Vector3(0, 0.42 + brakeDiveY * 0.5, 0));
+        .addScaledVector(forward, 12.5)
+        .addScaledVector(right, -gShiftLat * 0.42)
+        .add(new THREE.Vector3(0, 0.46 + brakeDiveY * 0.5, 0));
 
       this.smoothPos.lerp(desiredPos, Math.min(1, dt * 8.5));
       this.smoothLook.lerp(desiredLook, Math.min(1, dt * 12));
       camera.position.copy(this.smoothPos);
       camera.lookAt(this.smoothLook);
-      camera.rotateZ(this.smoothRoll);
+      camera.rotateZ(this.smoothRoll * 1.1);
 
-      const targetFov = 58 + Math.min(12, (speedMs / 90) * 12) + (ersActive ? 4.5 : 0);
+      const targetFov = 60 + Math.min(14, (speedMs / 90) * 14) + (ersActive ? 5.0 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
       camera.updateProjectionMatrix();
       return;
