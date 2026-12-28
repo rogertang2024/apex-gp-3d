@@ -7,7 +7,6 @@ import {
   createCatchFenceTexture,
   createCheckerTexture,
   createCurbTexture,
-  createDesertSandTexture,
   createFiaBarrierTexture,
   createFiaRunoffTexture,
   createGrassTexture,
@@ -182,16 +181,11 @@ export function buildCircuit(
     return { pos, tangent, normal, curvature };
   });
 
-  // Biome-matched surrounding ground safely below the track plane (lush mowed green turf for European/Alpine)
-  const isBrowserPbr = typeof window !== 'undefined' && typeof Image !== 'undefined';
+  // Lush manicured mowed green turf around all outdoor tracks (zero rocky dirt or yellow rubble patches)
   const groundTex =
-    definition.biome === 'desert'
-      ? (isBrowserPbr && loadPbrTex('/textures/pbr/grass_diff.jpg', 95, 95, true)) || createDesertSandTexture()
-      : definition.biome === 'street_harbor'
+    definition.biome === 'street_harbor'
       ? createUrbanGroundTexture()
       : createGrassTexture();
-  const groundNor = null;
-  const groundRough = null;
 
   const atmosphereUniforms = {
     uWetness: { value: 0.0 },
@@ -205,7 +199,7 @@ export function buildCircuit(
     map: groundTex,
     roughness: definition.biome === 'street_harbor' ? 0.85 : 0.92,
     metalness: 0.0,
-    color: definition.biome === 'desert' ? 0xe5cca0 : 0xffffff,
+    color: 0xffffff,
   });
   groundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uCloudTime = atmosphereUniforms.uCloudTime;
@@ -266,6 +260,7 @@ export function buildCircuit(
   scene.add(shoulderLeft, shoulderRight);
 
   // Main F1 Asphalt: real CC0 Poly Haven 1K PBR (diffuse + normal + roughness) + dynamic racing groove, wet puddles & cloud shadows
+  const isBrowserPbr = typeof window !== 'undefined' && typeof Image !== 'undefined';
   const asphaltData = buildRibbonMeshData(points, -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH, 0.03);
   const asphaltPbr = createAsphaltPBRTextures(false);
   const realAsphaltMap = isBrowserPbr ? loadPbrTex('/textures/pbr/asphalt_diff.jpg', 3.5, 220, true) : null;
@@ -1192,7 +1187,7 @@ export function buildCircuit(
     };
   }
 
-  const baseGroundColor = new THREE.Color(definition.biome === 'desert' ? 0xe5cca0 : 0xffffff);
+  const baseGroundColor = new THREE.Color(0xffffff);
   const baseAsphaltColor = new THREE.Color(realAsphaltMap ? 0xa6aeb8 : 0xffffff);
   const baseRunoffColor = new THREE.Color(0xffffff);
   let currentSnowiness = 0;

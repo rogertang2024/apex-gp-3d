@@ -496,11 +496,11 @@ export function buildEnvironment(
     floodLights.push(light);
   }
 
-  // 6. Realistic Multi-Cluster Broadleaf Trees (skipped in open desert tracks for authenticity)
+  // 6. Realistic Multi-Cluster Broadleaf Trees around all circuits for lush green framing
   const biome = circuit.definition.biome;
   const treePositions: Array<{ x: number; y: number; z: number; scale: number; rotY: number }> = [];
-  if (biome !== 'desert') {
-    const step = biome === 'street_harbor' ? 24 : 12;
+  {
+    const step = biome === 'street_harbor' ? 24 : biome === 'desert' ? 18 : 12;
     for (let i = 0; i < TRACK_SAMPLES; i += step) {
       const p = pts[i];
       const side = i % (step * 2) === 0 ? 1 : -1;
