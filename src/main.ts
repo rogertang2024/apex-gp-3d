@@ -3258,14 +3258,11 @@ function animate(now: number): void {
         if ((surf.onCurb && telemetry.speedKmh > 165) || (telemetry.speedKmh > 255 && Math.random() < 0.25)) {
           particleSystem.emit(pVec, velVec, 'spark', 2);
         }
-        // Exhaust flame & spark jet shooting out the back of the car while ERS Boost is active!
+        // Electric-blue/cyan nitro jet shooting straight out the rear diffuser while ERS Boost is active!
         if (input.ersBoost && telemetry.ersPct > 1 && telemetry.speedKmh > 12) {
-          const boostJetPos = new THREE.Vector3(0, 0.28, -2.18).applyQuaternion(pQuat).add(pVec);
-          const jetVel = new THREE.Vector3(0, 0.2, -12).applyQuaternion(pQuat).add(velVec.clone().multiplyScalar(0.55));
-          particleSystem.emit(boostJetPos, jetVel, 'fire', 3);
-          if (Math.random() < 0.55) {
-            particleSystem.emit(boostJetPos, jetVel, 'spark', 2);
-          }
+          const boostJetPos = new THREE.Vector3(0, 0.28, -2.22).applyQuaternion(pQuat).add(pVec);
+          const jetVel = new THREE.Vector3(0, 0.05, -16).applyQuaternion(pQuat).add(velVec.clone().multiplyScalar(0.65));
+          particleSystem.emit(boostJetPos, jetVel, 'nitro', 5);
         }
       }
       // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the actual damaged zone (front/side/rear)

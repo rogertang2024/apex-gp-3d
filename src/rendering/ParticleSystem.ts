@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createFireFlipbookTexture, createSmokeFlipbookTexture } from '../utils/textures';
+import { createFireFlipbookTexture, createSmokeFlipbookTexture, createSoftPuffTexture } from '../utils/textures';
 
 interface PuffParticle {
   x: number;
@@ -147,6 +147,14 @@ export class ParticleSystem {
   private fireGeo: THREE.BufferGeometry;
   private firePoints: THREE.Points;
   private nextFireIdx = 0;
+
+  private nitros: PuffParticle[] = [];
+  private maxNitros = 110;
+  private nitroPositions: Float32Array;
+  private nitroColors: Float32Array;
+  private nitroGeo: THREE.BufferGeometry;
+  private nitroPoints: THREE.Points;
+  private nextNitroIdx = 0;
 
   private dummy = new THREE.Object3D();
 
@@ -403,15 +411,62 @@ export class ParticleSystem {
     this.firePoints.name = 'engine-fire';
     this.firePoints.frustumCulled = false;
     scene.add(this.firePoints);
+
+    // 6. Electric-blue/cyan additive nitro boost jet (distinct from orange engine fire)
+    this.nitroPositions = new Float32Array(this.maxNitros * 3);
+    this.nitroColors = new Float32Array(this.maxNitros * 3);
+    for (let i = 0; i < this.maxNitros; i++) {
+      this.nitroPositions[i * 3 + 1] = -999;
+      this.nitros.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.16, r: 0.15, g: 0.85, b: 1.0 });
+    }
+    this.nitroGeo = new THREE.BufferGeometry();
+    this.nitroGeo.setAttribute('position', new THREE.BufferAttribute(this.nitroPositions, 3));
+    this.nitroGeo.setAttribute('color', new THREE.BufferAttribute(this.nitroColors, 3));
+    const nitroMat = new THREE.PointsMaterial({
+      size: 1.15,
+      map: createSoftPuffTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      alphaTest: 0.01,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.nitroPoints = new THREE.Points(this.nitroGeo, nitroMat);
+    this.nitroPoints.name = 'nitro-boost-jet';
+    this.nitroPoints.frustumCulled = false;
+    scene.add(this.nitroPoints);
   }
 
   public emit(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
-    kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke' | 'fire',
+    kind: 'smoke' | 'gravel' | 'spray' | 'spark' | 'debris' | 'damage_smoke' | 'fire' | 'nitro',
     count = 2,
     palette?: (string | number)[]
   ): void {
+    if (kind === 'nitro') {
+      for (let i = 0; i < count; i++) {
+        const idx = this.nextNitroIdx;
+        this.nextNitroIdx = (this.nextNitroIdx + 1) % this.maxNitros;
+        const n = this.nitros[idx];
+        n.x = pos.x + (Math.random() - 0.5) * 0.14;
+        n.y = pos.y + (Math.random() - 0.5) * 0.09;
+        n.z = pos.z + (Math.random() - 0.5) * 0.14;
+        n.vx = vel.x + (Math.random() - 0.5) * 0.9;
+        n.vy = vel.y + (Math.random() - 0.5) * 0.4;
+        n.vz = vel.z + (Math.random() - 0.5) * 0.9;
+        n.maxLife = 0.11 + Math.random() * 0.09;
+        n.life = n.maxLife;
+        // Core flashes white-cyan -> outer stream electric blue
+        const core = Math.random();
+        n.r = 0.25 + core * 0.55;
+        n.g = 0.78 + core * 0.22;
+        n.b = 1.0;
+      }
+      return;
+    }
     if (kind === 'fire') {
       for (let i = 0; i < count; i++) {
         const idx = this.nextFireIdx;
@@ -710,6 +765,30 @@ export class ParticleSystem {
       this.fireGeo.attributes.aRot.needsUpdate = true;
       this.fireGeo.attributes.aSize.needsUpdate = true;
     }
+
+    let nitroDirty = false;
+    for (let i = 0; i < this.maxNitros; i++) {
+      const n = this.nitros[i];
+      if (n.life > 0) {
+        nitroDirty = true;
+        n.life -= dt;
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
+        n.z += n.vz * dt;
+        const ratio = Math.max(0, n.life / n.maxLife);
+        this.nitroPositions[i * 3] = n.x;
+        this.nitroPositions[i * 3 + 1] = n.life > 0 ? n.y : -999;
+        this.nitroPositions[i * 3 + 2] = n.z;
+        // Fade white-cyan -> electric blue -> deep cobalt (stays cool nitro blue!)
+        this.nitroColors[i * 3] = n.r * ratio * ratio * ratio;
+        this.nitroColors[i * 3 + 1] = n.g * ratio * ratio;
+        this.nitroColors[i * 3 + 2] = n.b * Math.min(1, ratio * 1.25);
+      }
+    }
+    if (nitroDirty) {
+      this.nitroGeo.attributes.position.needsUpdate = true;
+      this.nitroGeo.attributes.color.needsUpdate = true;
+    }
   }
 
   public clear(): void {
@@ -754,5 +833,11 @@ export class ParticleSystem {
       this.firePositions[i * 3 + 1] = -999;
     }
     this.fireGeo.attributes.position.needsUpdate = true;
+
+    for (let i = 0; i < this.maxNitros; i++) {
+      this.nitros[i].life = 0;
+      this.nitroPositions[i * 3 + 1] = -999;
+    }
+    this.nitroGeo.attributes.position.needsUpdate = true;
   }
 }
