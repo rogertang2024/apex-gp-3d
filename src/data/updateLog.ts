@@ -66,11 +66,19 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     label: 'December 17, 2026',
     updates: [
       'Initial GitHub release: Apex GP 3D Formula 1 Racing Simulator.',
-      'Rebuilt the home page into a 3D F1 garage showroom, fixed floating wheels, and fixed garage load errors.',
-      'Expanded to 18 distinct F1-inspired circuits and moved spectators safely back from the road.',
       'Added sponsor decals, curved tire sidewall branding, multi-coat metallic micro-flake paint, and balanced garage/track lighting.',
       'Added AgX tone mapping, GTAO contact ambient occlusion, 1K Poly Haven PBR asphalt/grass textures, and wet puddles/racing groove.',
       'Brightened skies, fixed cloud appearance (clear sunny sky), upgraded background mountains/pyramids, and sped up AI cars.',
+    ],
+  },
+  {
+    date: '2026-12-16',
+    label: 'December 16, 2026',
+    updates: [
+      'Rebuilt the home page into a 3D F1 garage showroom and fixed garage load errors.',
+      'Fixed floating wheels so tires sit cleanly mounted on the wheel hubs.',
+      'Expanded to 18 distinct real-world-inspired F1 circuits.',
+      'Moved spectators safely back from the track and cleared road obstructions.',
     ],
   },
   {
