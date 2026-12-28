@@ -289,32 +289,7 @@ export function buildEnvironment(
     scene.add(group);
   }
 
-  // Add Standing Trackside Marshals at corner posts (safely behind barriers & clear of all segments)
-  const marshalColor = new THREE.Color(0xf97316);
-  const marshalVestColor = new THREE.Color(0xfacc15);
-  for (let i = 45; i < TRACK_SAMPLES; i += 84) {
-    const p = pts[i];
-    const side = i % 168 === 45 ? 1 : -1;
-    const mp = p.pos.clone().addScaledVector(p.normal, side * 15.2);
-    if (!isClearOfTrack(mp.x, mp.z, 13.8)) continue;
-    const faceTrackYaw = Math.atan2(-p.normal.x * side, -p.normal.z * side);
-    personSlots.push({
-      x: mp.x,
-      y: mp.y,
-      z: mp.z,
-      rotY: faceTrackYaw,
-      phase: Math.random() * Math.PI * 2,
-      scale: 1.0,
-      hasCap: true,
-      seated: false,
-      shirt: i % 144 === 45 ? marshalColor : marshalVestColor,
-      skin: skinPalette[i % skinPalette.length],
-      hairOrCap: new THREE.Color(0xf8fafc),
-      pants: new THREE.Color(0x1e293b),
-    });
-  }
-
-  // 2. Anatomically Articulated Instanced People (Waist-pivoted Torso, Neck, Natural Head, Hair/Cap, 2 Shoulder-pivoted Arms, 2 Thighs + 2 Calves + Shoes)
+  // 2. Anatomically Articulated Instanced People (Grandstand spectators only — no roadside standing people)
   const maxPeople = personSlots.length;
   const clothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.02 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.0 });
