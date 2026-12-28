@@ -216,20 +216,40 @@ export const StorageManager = {
     localStorage.setItem(KEYS.CHAMPIONSHIP, JSON.stringify(standings));
   },
 
-  getPersistedResources(): { fuelPct: number; tireWearPct: number; ersPct: number } {
-    return readJson<{ fuelPct: number; tireWearPct: number; ersPct: number }>(KEYS.RESOURCES, {
+  getPersistedResources(): {
+    fuelPct: number;
+    tireWearPct: number;
+    ersPct: number;
+    frontDmg: number;
+    rearDmg: number;
+    bodyDmg: number;
+  } {
+    return readJson(KEYS.RESOURCES, {
       fuelPct: 100,
       tireWearPct: 100,
       ersPct: 100,
+      frontDmg: 0,
+      rearDmg: 0,
+      bodyDmg: 0,
     });
   },
-  setPersistedResources(fuelPct: number, tireWearPct: number, ersPct = 100): void {
+  setPersistedResources(
+    fuelPct: number,
+    tireWearPct: number,
+    ersPct = 100,
+    frontDmg = 0,
+    rearDmg = 0,
+    bodyDmg = 0
+  ): void {
     localStorage.setItem(
       KEYS.RESOURCES,
       JSON.stringify({
         fuelPct: Math.max(0, Math.min(100, Math.round(fuelPct))),
         tireWearPct: Math.max(0, Math.min(100, Math.round(tireWearPct))),
         ersPct: Math.max(0, Math.min(100, Math.round(ersPct))),
+        frontDmg: Math.max(0, Math.min(1, frontDmg)),
+        rearDmg: Math.max(0, Math.min(1, rearDmg)),
+        bodyDmg: Math.max(0, Math.min(1, bodyDmg)),
       })
     );
   },

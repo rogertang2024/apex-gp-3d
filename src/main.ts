@@ -312,6 +312,7 @@ const aiCollisionDamageMs = new Map<string, number>();
 let localOnFireAnnounced = false;
 let activeRepairStop: RepairStopZone | null = null;
 let pitMenuOpen = false;
+let garagePitOpen = false;
 let pitChoices = { fuel: true, tires: true, repair: true, ers: true };
 let towMandatory = { fuel: false, tires: false, repair: false };
 let pitServiceActive = false;
@@ -345,17 +346,49 @@ function updateTokenDisplays(): void {
   if (pitEl) pitEl.textContent = bal;
 }
 
+function getCurrentPitStats(): { fuel: number; tires: number; integrity: number; ers: number } {
+  if (garagePitOpen || !playerVehicle) {
+    const res = StorageManager.getPersistedResources();
+    const dmg = Math.min(1, res.frontDmg * 0.42 + res.rearDmg * 0.26 + res.bodyDmg * 0.32);
+    return {
+      fuel: Math.round(res.fuelPct),
+      tires: Math.round(res.tireWearPct),
+      integrity: Math.round((1 - dmg) * 100),
+      ers: Math.round(res.ersPct),
+    };
+  }
+  return {
+    fuel: playerVehicle.getFuelPct(),
+    tires: playerVehicle.getTireWearPct(),
+    integrity: playerVehicle.getIntegrityPct(),
+    ers: playerVehicle.getErsPct(),
+  };
+}
+
+function getEffectivePitCosts(fuel: number, tires: number, integrity: number, ers: number) {
+  const base = getPitServiceCosts(fuel, tires, integrity, ers);
+  if (!garagePitOpen) return base;
+  // Garage Pit Stop is 2× cheaper than trackside pit stops!
+  return {
+    fuel: base.fuel > 0 ? Math.max(1, Math.ceil(base.fuel / 2)) : 0,
+    tires: base.tires > 0 ? Math.max(1, Math.ceil(base.tires / 2)) : 0,
+    repair: base.repair > 0 ? Math.max(1, Math.ceil(base.repair / 2)) : 0,
+    ers: base.ers > 0 ? Math.max(1, Math.ceil(base.ers / 2)) : 0,
+  };
+}
+
 function refreshPitStopMenuUi(): void {
   updateTokenDisplays();
   const fOpt = $('pit-opt-fuel');
   const tOpt = $('pit-opt-tires');
   const rOpt = $('pit-opt-repair');
   const eOpt = $('pit-opt-ers');
-  const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
-  const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
-  const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
-  const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
-  const costs = getPitServiceCosts(curFuel, curTire, curInt, curErs);
+  const stats = getCurrentPitStats();
+  const curFuel = stats.fuel;
+  const curTire = stats.tires;
+  const curInt = stats.integrity;
+  const curErs = stats.ers;
+  const costs = getEffectivePitCosts(curFuel, curTire, curInt, curErs);
 
   // Lock any mandatory 0% services required after a tow rescue
   if (towMandatory.fuel) pitChoices.fuel = true;
@@ -416,7 +449,24 @@ function refreshPitStopMenuUi(): void {
   }
 }
 
+function openGaragePitStop(): void {
+  activeRepairStop = null;
+  garagePitOpen = true;
+  pitMenuOpen = true;
+  pitServiceActive = false;
+  towMandatory = { fuel: false, tires: false, repair: false };
+  const stats = getCurrentPitStats();
+  const anyNeeded = stats.fuel < 95 || stats.tires < 95 || stats.integrity < 95 || stats.ers < 95;
+  pitChoices = anyNeeded
+    ? { fuel: stats.fuel < 95, tires: stats.tires < 95, repair: stats.integrity < 95, ers: stats.ers < 95 }
+    : { fuel: true, tires: true, repair: true, ers: true };
+  $('pitstop-kicker').textContent = 'GARAGE PIT STOP · 2× CHEAPER SERVICE';
+  refreshPitStopMenuUi();
+  $('pitstop-overlay').classList.remove('hidden');
+}
+
 function openPitStopMenu(stop: RepairStopZone, fromTow = false): void {
+  garagePitOpen = false;
   activeRepairStop = stop;
   pitMenuOpen = true;
   pitServiceActive = false;
@@ -452,15 +502,13 @@ function openPitStopMenu(stop: RepairStopZone, fromTow = false): void {
 }
 
 function confirmPitStop(): void {
-  if (!activeRepairStop || !pitMenuOpen) return;
+  if (!pitMenuOpen) return;
+  if (!garagePitOpen && !activeRepairStop) return;
   const anySelected = pitChoices.fuel || pitChoices.tires || pitChoices.repair || pitChoices.ers;
   if (!anySelected) return;
 
-  const curFuel = playerVehicle ? playerVehicle.getFuelPct() : 100;
-  const curTire = playerVehicle ? playerVehicle.getTireWearPct() : 100;
-  const curInt = playerVehicle ? playerVehicle.getIntegrityPct() : 100;
-  const curErs = playerVehicle ? playerVehicle.getErsPct() : 100;
-  const costs = getPitServiceCosts(curFuel, curTire, curInt, curErs);
+  const stats = getCurrentPitStats();
+  const costs = getEffectivePitCosts(stats.fuel, stats.tires, stats.integrity, stats.ers);
   const totalCost =
     (pitChoices.fuel ? costs.fuel : 0) +
     (pitChoices.tires ? costs.tires : 0) +
@@ -473,6 +521,24 @@ function confirmPitStop(): void {
     return;
   }
   updateTokenDisplays();
+
+  if (garagePitOpen) {
+    const res = StorageManager.getPersistedResources();
+    StorageManager.setPersistedResources(
+      pitChoices.fuel ? 100 : res.fuelPct,
+      pitChoices.tires ? 100 : res.tireWearPct,
+      pitChoices.ers ? 100 : res.ersPct,
+      pitChoices.repair ? 0 : res.frontDmg,
+      pitChoices.repair ? 0 : res.rearDmg,
+      pitChoices.repair ? 0 : res.bodyDmg
+    );
+    garagePitOpen = false;
+    pitMenuOpen = false;
+    $('pitstop-overlay').classList.add('hidden');
+    soundEngine.playBeep(720, 0.14, 0.14);
+    showBroadcastToast('GARAGE SERVICE COMPLETE', totalCost > 0 ? `SERVICED · -${totalCost} TOK (50% OFF)` : 'CAR READY', 'green', 2200);
+    return;
+  }
 
   const totalSec = 1.0;
   pitMenuOpen = false;
@@ -490,6 +556,12 @@ function confirmPitStop(): void {
 }
 
 function cancelPitStop(): void {
+  if (garagePitOpen) {
+    garagePitOpen = false;
+    pitMenuOpen = false;
+    $('pitstop-overlay').classList.add('hidden');
+    return;
+  }
   if (!activeRepairStop) return;
   if (towMandatory.fuel || towMandatory.tires || towMandatory.repair) {
     showBroadcastToast('REQUIRED SERVICE', 'MUST RESTORE 0% ITEMS TO 100%', 'amber', 1800);
@@ -759,7 +831,7 @@ function syncMultiplayerLobbyUi(): void {
 
 function persistCurrentResourcesAndReplay(): void {
   if (playerVehicle) {
-    StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct());
+    StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct(), playerVehicle.frontWingDamage, playerVehicle.rearWingDamage, playerVehicle.chassisDamage);
   }
   if (replayRecorder.getFrameCount() >= 5) {
     const spec = getCarSpecById(selectedCarId);
@@ -970,12 +1042,16 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   const startIdx = mySpawn.startIdx;
 
   playerVehicle = new RapierVehicle(world, spec, startPos, startHeading);
-  // Carry over fuel, tire health & DRS/ERS boost charge from the previous race
+  // Carry over fuel, tire health, DRS/ERS boost charge & damage from the previous race
   const savedRes = StorageManager.getPersistedResources();
   playerVehicle.setResources(savedRes.fuelPct, savedRes.tireWearPct, savedRes.ersPct);
+  playerVehicle.frontWingDamage = savedRes.frontDmg;
+  playerVehicle.rearWingDamage = savedRes.rearDmg;
+  playerVehicle.chassisDamage = savedRes.bodyDmg;
   playerVisuals = buildFormulaCarMesh(spec);
   playerVisuals.applyCustomization(currentCustomization);
-  playerVisuals.setTireWearVisual(savedRes.tireWearPct, 0);
+  playerVisuals.setTireWearVisual(savedRes.tireWearPct, Math.min(1, savedRes.frontDmg * 0.42 + savedRes.rearDmg * 0.26 + savedRes.bodyDmg * 0.32));
+  playerVisuals.setDamageState(savedRes.frontDmg, savedRes.rearDmg, savedRes.bodyDmg);
   playerVisuals.setSnowiness(raceSnowiness);
   scene.add(playerVisuals.root);
   scene.add(playerVisuals.contactShadow);
@@ -1527,6 +1603,7 @@ $('btn-save-design').addEventListener('click', () => {
   });
   renderSavedDesigns();
 });
+$('btn-garage-pitstop').addEventListener('click', openGaragePitStop);
 $('btn-preview-engine').addEventListener('click', () => soundEngine.playStartup());
 
 // Mode & Weather listeners
@@ -3047,7 +3124,7 @@ function animate(now: number): void {
             playerVehicle.rechargeErs();
             doneLabels.push('DRS/ERS 100%');
           }
-          StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct());
+          StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct(), playerVehicle.frontWingDamage, playerVehicle.rearWingDamage, playerVehicle.chassisDamage);
           playerVehicle.resetTo(stop.rejoinPos, stop.heading);
           cameraController.snapTo(stop.rejoinPos, qStop);
           activeRepairStop = null;
@@ -3180,6 +3257,15 @@ function animate(now: number): void {
         }
         if ((surf.onCurb && telemetry.speedKmh > 165) || (telemetry.speedKmh > 255 && Math.random() < 0.25)) {
           particleSystem.emit(pVec, velVec, 'spark', 2);
+        }
+        // Exhaust flame & spark jet shooting out the back of the car while ERS Boost is active!
+        if (input.ersBoost && telemetry.ersPct > 1 && telemetry.speedKmh > 12) {
+          const boostJetPos = new THREE.Vector3(0, 0.28, -2.18).applyQuaternion(pQuat).add(pVec);
+          const jetVel = new THREE.Vector3(0, 0.2, -12).applyQuaternion(pQuat).add(velVec.clone().multiplyScalar(0.55));
+          particleSystem.emit(boostJetPos, jetVel, 'fire', 3);
+          if (Math.random() < 0.55) {
+            particleSystem.emit(boostJetPos, jetVel, 'spark', 2);
+          }
         }
       }
       // Heavy car damage (<= 68% integrity) billows continuous dark smoke from the actual damaged zone (front/side/rear)
