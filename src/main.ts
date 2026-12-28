@@ -22,6 +22,7 @@ import {
   FormulaCarVisuals,
   preloadActiveCarFirst,
 } from './vehicles/FormulaCarMesh';
+import { buildTowTruckMesh } from './vehicles/TowTruckMesh';
 import { RapierVehicle, VehicleTelemetry } from './physics/RapierVehicle';
 import { evaluateSlipstreamWake } from './physics/AeroWake';
 import { CollisionCarState, resolveCarCollisions } from './physics/CarCollisions';
@@ -203,6 +204,9 @@ const fireLight = new THREE.PointLight(0xff6a14, 0, 9.0, 1.6);
 fireLight.name = 'car-fire-light';
 scene.add(fireLight);
 
+const towTruck = buildTowTruckMesh();
+scene.add(towTruck.root);
+
 function pickDamageEmitLocalOffset(frontDmg: number, rearDmg: number, bodyDmg: number): THREE.Vector3 {
   if (rearDmg > frontDmg + 0.15) {
     // Car was primarily rear-ended: emit from rear bodywork / exhaust cover
@@ -305,6 +309,13 @@ let repairCooldownSec = 0;
 let repairToastAccum = 0;
 let lowFuelWarned = false;
 let lowTireWarned = false;
+let towActive = false;
+let towTargetStop: RepairStopZone | null = null;
+let towProgressFloat = 0;
+let towLateralOffset = 0;
+let towWheelSpin = 0;
+let towToastAccum = 0;
+let towReason = '';
 let triggeredCheckpoints = new Set<number>();
 let broadcastToastTimer: number | null = null;
 
@@ -489,11 +500,14 @@ function clearRaceObjects(): void {
   lightTimers = [];
   fireLight.intensity = 0;
   aiCollisionDamageMs.clear();
+  towActive = false;
+  towTargetStop = null;
+  towTruck.setVisible(false);
 }
 
 function buildWorldForCircuit(circuitId: string): void {
   // Rebuild fresh Rapier world & Three.js circuit objects
-  const toKeep = new Set<THREE.Object3D>([hemiLight, sunLight, sunLight.target, fireLight, garageShowroom.group]);
+  const toKeep = new Set<THREE.Object3D>([hemiLight, sunLight, sunLight.target, fireLight, towTruck.root, garageShowroom.group]);
   const keepNames = new Set([
     'atmospheric-sky',
     'daytime-sun',
@@ -506,6 +520,7 @@ function buildWorldForCircuit(circuitId: string): void {
     'debris-shard',
     'debris-strut',
     'engine-fire',
+    'tow-truck',
   ]);
   for (let i = scene.children.length - 1; i >= 0; i--) {
     const child = scene.children[i];
@@ -625,6 +640,9 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   menuScreen.classList.remove('hidden');
   soundEngine.update(0.1, 0, 0, 'asphalt', false, false);
   fireLight.intensity = 0;
+  towActive = false;
+  towTargetStop = null;
+  towTruck.setVisible(false);
   garageShowroom.showCar(getCarSpecById(selectedCarId), currentCustomization);
   syncMultiplayerLobbyUi();
   openMenuPanel(openPanelId);
@@ -835,6 +853,9 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   repairToastAccum = 0;
   lowFuelWarned = false;
   lowTireWarned = false;
+  towActive = false;
+  towTargetStop = null;
+  towTruck.setVisible(false);
   triggeredCheckpoints.clear();
   $('pitstop-overlay').classList.add('hidden');
   $('wrong-direction-sign').classList.add('hidden');
@@ -2280,8 +2301,8 @@ function animate(now: number): void {
         wake.downforceMultiplier
       );
 
-      // Update AI opponents in lockstep 60Hz (pause AI during offline pit stops so the field doesn't fly past!)
-      const holdAiForPit = !netSession.isActive && Boolean(activeRepairStop);
+      // Update AI opponents in lockstep 60Hz (pause AI during offline pit stops & tow rescues so the field doesn't fly past!)
+      const holdAiForPit = !netSession.isActive && (Boolean(activeRepairStop) || towActive);
       if (aiRacers.length > 0 && !holdAiForPit) {
         if (netSession.role !== 'client') {
           const btPre = playerVehicle.body.translation();
@@ -2466,8 +2487,94 @@ function animate(now: number): void {
       repairCooldownSec = Math.max(0, repairCooldownSec - dt);
     }
 
+    // Trigger Tow Truck Rescue at 100 km/h whenever fuel OR tire health reaches 0%
+    if (
+      !towActive &&
+      !activeRepairStop &&
+      canDrive &&
+      !localRaceFinished &&
+      (playerVehicle.getFuelPct() <= 0 || playerVehicle.getTireWearPct() <= 0)
+    ) {
+      let bestStop = circuit.repairStops[0];
+      let bestDelta = Infinity;
+      for (const stop of circuit.repairStops) {
+        const d = (stop.sampleIdx - nearestIdx + TRACK_SAMPLES) % TRACK_SAMPLES;
+        if (d > 8 && d < bestDelta) {
+          bestDelta = d;
+          bestStop = stop;
+        }
+      }
+      towActive = true;
+      towTargetStop = bestStop;
+      towProgressFloat = nearestIdx;
+      const btNow = playerVehicle.body.translation();
+      towLateralOffset =
+        (btNow.x - surf.point.pos.x) * surf.point.normal.x +
+        (btNow.z - surf.point.pos.z) * surf.point.normal.z;
+      towToastAccum = 0.6;
+      towReason = playerVehicle.getFuelPct() <= 0 ? 'OUT OF FUEL' : 'BLOWN TIRES';
+      towTruck.setVisible(true);
+      showBroadcastToast('TOW TRUCK · 100 KM/H', `${towReason} — TOWING TO PIT STOP`, 'amber', 2200);
+    }
+
+    // Drive Tow Truck + rescued car smoothly along the centerline at 100 km/h right into the pit stop bay!
+    if (towActive && towTargetStop) {
+      const TOW_SPEED_MS = 100 / 3.6; // Exact 100 km/h tow speed
+      const approxTrackLen = 3400;
+      const idxAdvance = ((TOW_SPEED_MS * dt) / approxTrackLen) * TRACK_SAMPLES;
+      towProgressFloat = (towProgressFloat + idxAdvance) % TRACK_SAMPLES;
+      const currIdx = Math.floor(towProgressFloat);
+      const nextIdx = (currIdx + 1) % TRACK_SAMPLES;
+      const alpha = towProgressFloat - currIdx;
+      const currPt = circuit.points[currIdx];
+      const nextPt = circuit.points[nextIdx];
+
+      const remIdx = (towTargetStop.sampleIdx - towProgressFloat + TRACK_SAMPLES) % TRACK_SAMPLES;
+      const desiredLat = remIdx < 35 ? towTargetStop.side * 3.5 : 0;
+      towLateralOffset += (desiredLat - towLateralOffset) * Math.min(1, dt * 2.4);
+
+      const carGroundPos = currPt.pos.clone().lerp(nextPt.pos, alpha).addScaledVector(currPt.normal, towLateralOffset);
+      const carHeading = Math.atan2(currPt.tangent.x, currPt.tangent.z);
+      const qCar = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), carHeading);
+
+      playerVehicle.body.setTranslation({ x: carGroundPos.x, y: carGroundPos.y + 0.56, z: carGroundPos.z }, true);
+      playerVehicle.body.setRotation({ x: qCar.x, y: qCar.y, z: qCar.z, w: qCar.w }, true);
+      playerVehicle.body.setLinvel({ x: currPt.tangent.x * TOW_SPEED_MS, y: 0, z: currPt.tangent.z * TOW_SPEED_MS }, true);
+      playerVehicle.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      physicsAccum = 0;
+
+      // Place tow truck 6.4m ahead of the car along the track tangent with cable stretched between hitch & nose
+      const truckPos = carGroundPos.clone().addScaledVector(currPt.tangent, 6.4);
+      towTruck.root.position.set(truckPos.x, carGroundPos.y, truckPos.z);
+      towTruck.root.rotation.y = carHeading;
+      towTruck.cable.position.set(0, 0.44, -3.55);
+      towTruck.cable.scale.set(1, 1, 1.85);
+      towWheelSpin += (TOW_SPEED_MS / 0.48) * dt;
+      towTruck.updateBeacon(now * 0.001, towWheelSpin);
+
+      if (telemetry) {
+        telemetry.speedMs = TOW_SPEED_MS;
+        telemetry.speedKmh = 100;
+        telemetry.gearLabel = 'N';
+      }
+
+      towToastAccum += dt;
+      if (towToastAccum >= 0.85) {
+        towToastAccum = 0;
+        showBroadcastToast('TOW TRUCK · 100 KM/H', `${towReason} — HEADING TO PIT STOP`, 'amber', 1000);
+      }
+
+      if (remIdx <= 3.5 || remIdx > TRACK_SAMPLES - 6) {
+        const destStop = towTargetStop;
+        towActive = false;
+        towTargetStop = null;
+        towTruck.setVisible(false);
+        openPitStopMenu(destStop);
+      }
+    }
+
     // Check entry into any trackside Pit / Repair Stop Bay (including the Main Pit Stop at the start!)
-    if (!activeRepairStop && repairCooldownSec <= 0 && canDrive && !localRaceFinished) {
+    if (!towActive && !activeRepairStop && repairCooldownSec <= 0 && canDrive && !localRaceFinished) {
       const btPit = playerVehicle.body.translation();
       for (const stop of circuit.repairStops) {
         const dx = btPit.x - stop.center.x;
@@ -2519,6 +2626,7 @@ function animate(now: number): void {
           }
           if (pitChoices.tires) {
             playerVehicle.changeTires();
+            playerVisuals.setTireWearVisual(100);
             lowTireWarned = false;
             doneLabels.push('NEW TIRES');
           }
@@ -2624,6 +2732,7 @@ function animate(now: number): void {
       brakeHeat = THREE.MathUtils.clamp(brakeHeat + (heatInput * 2.4 - 0.35) * dt, 0, 1);
       playerVisuals.setBrakeGlow(brakeHeat);
       playerVisuals.setWheelBlur(telemetry.speedKmh);
+      playerVisuals.setTireWearVisual(telemetry.tireWearPct);
       playerVisuals.updateCockpitDash(telemetry.speedKmh, telemetry.gearLabel, telemetry.rpmRatio, telemetry.drsActive);
 
       // Console-style radial speed motion blur above 120 km/h + subtle broadcast vignette

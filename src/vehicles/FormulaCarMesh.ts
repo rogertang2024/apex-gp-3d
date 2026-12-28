@@ -33,6 +33,7 @@ export interface FormulaCarVisuals {
   updateCockpitDash: (kmh: number, gear: string, rpmRatio: number, drsActive: boolean) => void;
   setDrsOpen: (open: boolean) => void;
   setDamageState: (frontDmg: number, rearDmg: number, bodyDmg: number) => void;
+  setTireWearVisual: (wearPct: number) => void;
 }
 
 type GlbKey = 'f226' | 'f222';
@@ -1230,6 +1231,33 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     wheelBlurMat.opacity = THREE.MathUtils.clamp((speedKmh - 55) / 145, 0, 0.78);
   }
 
+  const freshTireColor = new THREE.Color(0x16181d);
+  const wornTireColor = new THREE.Color(0x454448);
+  const shreddedTireColor = new THREE.Color(0x6b5c50);
+  const freshBrandColor = new THREE.Color(0xffffff);
+  const fadedBrandColor = new THREE.Color(0x887f74);
+
+  function setTireWearVisual(wearPct: number): void {
+    const wear = THREE.MathUtils.clamp(1 - wearPct / 100, 0, 1); // 0 = brand new, 1 = completely worn/dead
+    if (wear < 0.65) {
+      cleanTyreMat.color.copy(freshTireColor).lerp(wornTireColor, wear / 0.65);
+    } else {
+      cleanTyreMat.color.copy(wornTireColor).lerp(shreddedTireColor, (wear - 0.65) / 0.35);
+    }
+    cleanTyreMat.roughness = THREE.MathUtils.lerp(0.70, 0.98, wear);
+    cleanTyreMat.clearcoat = THREE.MathUtils.lerp(0.10, 0.0, wear);
+    cleanTyreMat.bumpScale = THREE.MathUtils.lerp(0.004, 0.022, wear);
+    wheelBrandMat.color.copy(freshBrandColor).lerp(fadedBrandColor, wear * 0.85);
+
+    // Slight tire deflation/squash when rubber is nearly gone (< 18%)
+    const flatFrac = wear > 0.82 ? (wear - 0.82) / 0.18 : 0;
+    const scaleY = 1 - flatFrac * 0.10;
+    const scaleZ = 1 + flatFrac * 0.05;
+    for (let i = 0; i < wheels.length; i++) {
+      wheels[i].scale.set(1, scaleY, scaleZ);
+    }
+  }
+
   function setDamageState(frontDmg: number, rearDmg: number, bodyDmg: number): void {
     const f = THREE.MathUtils.clamp(frontDmg, 0, 1);
     const r = THREE.MathUtils.clamp(rearDmg, 0, 1);
@@ -1328,6 +1356,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     updateCockpitDash,
     setDrsOpen,
     setDamageState,
+    setTireWearVisual,
   };
 }
 
@@ -1420,6 +1449,12 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
   contactShadow.rotation.x = -Math.PI / 2;
   const setBrakeGlow = (_heat: number): void => {};
   const setWheelBlur = (_speedKmh: number): void => {};
+  const setTireWearVisual = (wearPct: number): void => {
+    const wear = THREE.MathUtils.clamp(1 - wearPct / 100, 0, 1);
+    rubberMat.color.setHex(0x16181d).lerp(new THREE.Color(0x6b5c50), wear);
+    rubberMat.roughness = THREE.MathUtils.lerp(0.74, 0.98, wear);
+    rubberMat.bumpScale = THREE.MathUtils.lerp(0.004, 0.02, wear);
+  };
   const setDamageState = (frontDmg: number, rearDmg: number, bodyDmg: number): void => {
     const f = THREE.MathUtils.clamp(frontDmg, 0, 1);
     const r = THREE.MathUtils.clamp(rearDmg, 0, 1);
@@ -1447,7 +1482,7 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
     wheelDamageCamber[3] = rCam * 0.9;
   };
   applyCustomization(spec.defaultCustomization);
-  return { root, wheels, wheelRestOffsets, wheelRadii, wheelDamageCamber, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState };
+  return { root, wheels, wheelRestOffsets, wheelRadii, wheelDamageCamber, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState, setTireWearVisual };
 }
 
 export function buildFormulaCarMesh(spec: CarSpec): FormulaCarVisuals {
