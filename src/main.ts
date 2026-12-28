@@ -2366,7 +2366,18 @@ function animate(now: number): void {
         }
       }
 
+      const preStepLv = playerVehicle.body.linvel();
+      const preVx = preStepLv.x;
+      const preVz = preStepLv.z;
+      const preSpeed = Math.hypot(preVx, preVz);
+
       rapierWorld.step();
+
+      // Catch catastrophic high-speed (e.g. 200-330+ km/h) wall/collider stops where Rapier zeroes velocity
+      // BEFORE the post-step barrier clamp runs (prevents "stuck with zero damage" on direct hits!)
+      const postStepLv = playerVehicle.body.linvel();
+      const postSpeed = Math.hypot(postStepLv.x, postStepLv.z);
+      const speedDrop = preSpeed - postSpeed;
 
       // Strict guardrail clamp so car can NEVER tunnel through the barricades off-track at 330+ km/h
       // (widened cleanly across open drive-in Repair Stop bay entries!)
@@ -2380,34 +2391,40 @@ function animate(now: number): void {
           : -1;
       const inRepairOpening = circuit.isInsideRepairOpening(sCheck.index, latSign);
       const maxAllowedDist = inRepairOpening ? BARRIER_OFFSET + 6.0 : BARRIER_OFFSET - 1.15;
-      if (sCheck.dist > maxAllowedDist) {
+      const nearWallAfterStop = sCheck.dist >= maxAllowedDist - 1.8 && preSpeed > 28 && speedDrop > 14;
+
+      if (sCheck.dist > maxAllowedDist || nearWallAfterStop) {
         const dx = bt.x - sCheck.point.pos.x;
         const dz = bt.z - sCheck.point.pos.z;
         const len = Math.hypot(dx, dz) || 1;
         const nx = dx / len;
         const nz = dz / len;
-        playerVehicle.body.setTranslation(
-          {
-            x: sCheck.point.pos.x + nx * maxAllowedDist,
-            y: Math.max(0.35, bt.y),
-            z: sCheck.point.pos.z + nz * maxAllowedDist,
-          },
-          true
-        );
+        if (sCheck.dist > maxAllowedDist) {
+          playerVehicle.body.setTranslation(
+            {
+              x: sCheck.point.pos.x + nx * maxAllowedDist,
+              y: Math.max(0.35, bt.y),
+              z: sCheck.point.pos.z + nz * maxAllowedDist,
+            },
+            true
+          );
+        }
         const lv = playerVehicle.body.linvel();
         const outVel = lv.x * nx + lv.z * nz;
-        if (outVel > 0) {
-          const totalSpd = Math.hypot(lv.x, lv.z);
-          const wallImpactSpeed = outVel * 1.15 + totalSpd * 0.18;
+        const preOutVel = preVx * nx + preVz * nz;
+        const effOutVel = Math.max(outVel, preOutVel);
+        if (effOutVel > 0 || speedDrop > 16) {
+          const totalSpd = Math.max(Math.hypot(lv.x, lv.z), preSpeed);
+          const wallImpactSpeed = Math.max(effOutVel * 1.15 + totalSpd * 0.18, speedDrop * 1.05);
           const rNow = playerVehicle.body.rotation();
           const qNow = new THREE.Quaternion(rNow.x, rNow.y, rNow.z, rNow.w);
           const fwdRebound = new THREE.Vector3(0, 0, 1).applyQuaternion(qNow);
 
-          if (outVel > 1.1 && wallImpactSpeed > tickImpactSpeed) {
+          if (wallImpactSpeed > tickImpactSpeed) {
             tickImpactSpeed = wallImpactSpeed;
             tickImpactPos = new THREE.Vector3(
               sCheck.point.pos.x + nx * (maxAllowedDist + 0.55),
-              bt.y + 0.15,
+              bt.y + 0.25,
               sCheck.point.pos.z + nz * (maxAllowedDist + 0.55)
             );
           }
@@ -2428,26 +2445,37 @@ function animate(now: number): void {
             }
           }
 
-          // Physical barrier rebound + wall-scrape friction + realistic oblique impact yaw kick
-          const bounceRestitution = outVel > 5.0 ? 1.38 : 1.25;
-          const scrapeDamp = outVel > 6.0 ? 0.68 : 0.78;
-          const rx = (lv.x - bounceRestitution * outVel * nx) * scrapeDamp;
-          const rz = (lv.z - bounceRestitution * outVel * nz) * scrapeDamp;
+          // Physical barrier rebound + dramatic high-speed crash hop/launch + spin kick
+          const baseVx = effOutVel > outVel ? preVx : lv.x;
+          const baseVz = effOutVel > outVel ? preVz : lv.z;
+          const bounceRestitution = effOutVel > 5.0 ? 1.48 : 1.25;
+          const scrapeDamp = effOutVel > 18.0 ? 0.58 : effOutVel > 6.0 ? 0.68 : 0.78;
+          const rx = (baseVx - bounceRestitution * Math.max(0, effOutVel) * nx) * scrapeDamp;
+          const rz = (baseVz - bounceRestitution * Math.max(0, effOutVel) * nz) * scrapeDamp;
           const fwdDot = rx * fwdRebound.x + rz * fwdRebound.z;
           const clampRev = input.brake > 0.05 ? 0 : fwdDot < 0 ? -fwdDot : 0;
+          const launchVy =
+            wallImpactSpeed > 32
+              ? Math.min(10.5, 3.0 + (wallImpactSpeed - 32) * 0.16)
+              : Math.min(lv.y, 0.5);
           playerVehicle.body.setLinvel(
             {
               x: rx + fwdRebound.x * clampRev,
-              y: Math.min(lv.y, 0.5),
+              y: launchVy,
               z: rz + fwdRebound.z * clampRev,
             },
             true
           );
-          if (outVel > 4.5) {
+          if (wallImpactSpeed > 4.5) {
             const avNow = playerVehicle.body.angvel();
             const crossYaw = fwdRebound.x * nz - fwdRebound.z * nx;
+            const yawKick = Math.min(6.2, Math.max(0.8, wallImpactSpeed * 0.14));
             playerVehicle.body.setAngvel(
-              { x: avNow.x, y: avNow.y - crossYaw * Math.min(2.6, outVel * 0.16), z: avNow.z },
+              {
+                x: wallImpactSpeed > 38 ? (Math.random() - 0.5) * 1.4 : avNow.x,
+                y: avNow.y - crossYaw * yawKick,
+                z: avNow.z,
+              },
               true
             );
           }

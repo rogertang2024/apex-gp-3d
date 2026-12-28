@@ -222,8 +222,10 @@ export class RapierVehicle {
     }
     const prevFront = this.frontWingDamage;
     const prevRear = this.rearWingDamage;
-    // Player car is 1.1x harder to damage than baseline (~5-6 solid bumps to smoke, ~14-15 to fire)
-    const severity = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18) / 1.1;
+    // Normal bumps remain 1.1x tougher (~5-6 hits to smoke); catastrophic 150-310+ km/h slams deal heavy damage!
+    const baseSev = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18) / 1.1;
+    const extremeBonus = closingSpeedMs > 36 ? Math.min(0.32, (closingSpeedMs - 36) / 110.0) : 0;
+    const severity = baseSev + extremeBonus;
 
     if (zone === 'front') {
       this.frontWingDamage = THREE.MathUtils.clamp(this.frontWingDamage + severity * 0.85, 0, 1);

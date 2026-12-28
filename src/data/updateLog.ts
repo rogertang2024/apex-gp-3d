@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-27',
     label: 'December 27, 2026',
     updates: [
+      'Fixed 310+ km/h wall/barrier crashes that were swallowed by Rapier before damage ran, and added dramatic high-speed crash launch, spin kick, sparks, and catastrophic impact scaling.',
       'Added full phone & tablet multi-touch controls: Left/Right steering, Gas, Brake/Reverse, Boost (Space), DRS, Camera, Racing Line, Map, Reset, Shift Q−/E+, and Pause buttons (auto-shown on touch devices).',
       'Upgraded thunderstorm lightning to thick glowing 3D branching bolts (fog-piercing HDR core + electric-blue halo + sky flash) that strike visibly ahead while staying clear of the road, spectators, garages, and cars.',
       'Fixed oval wobbling wheels when the car is on fire/worn (wheels stay round while keeping worn rubber color/roughness) and added a MAX DRS / ERS (100%) pit stop service option.',
