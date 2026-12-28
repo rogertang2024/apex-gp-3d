@@ -45,6 +45,8 @@ export class SoundEngine {
   private axleGain: GainNode | null = null;
   private ersOsc: OscillatorNode | null = null;
   private ersGain: GainNode | null = null;
+  private nitroFilter: BiquadFilterNode | null = null;
+  private nitroGain: GainNode | null = null;
 
   // Fallback synth oscillators used only during initial ~100ms sample decode
   private fallbackOsc1: OscillatorNode | null = null;
@@ -254,6 +256,21 @@ export class SoundEngine {
     this.ersOsc.connect(this.ersGain);
     this.ersGain.connect(this.compressor);
     this.ersOsc.start();
+
+    // Pressurized Nitro Boost jet whoosh
+    const nitroSrc = this.ctx.createBufferSource();
+    nitroSrc.buffer = this.noiseBuf;
+    nitroSrc.loop = true;
+    this.nitroFilter = this.ctx.createBiquadFilter();
+    this.nitroFilter.type = 'bandpass';
+    this.nitroFilter.frequency.value = 950;
+    this.nitroFilter.Q.value = 1.1;
+    this.nitroGain = this.ctx.createGain();
+    this.nitroGain.gain.value = 0;
+    nitroSrc.connect(this.nitroFilter);
+    this.nitroFilter.connect(this.nitroGain);
+    this.nitroGain.connect(this.compressor);
+    nitroSrc.start();
 
     // Grandstand Crowd Roar Ambience (swells when passing main grandstands)
     const crowdSrc = this.ctx.createBufferSource();
@@ -492,6 +509,7 @@ export class SoundEngine {
       this.turboGain?.gain.setTargetAtTime(0, now, 0.07);
       this.axleGain?.gain.setTargetAtTime(0, now, 0.07);
       this.ersGain?.gain.setTargetAtTime(0, now, 0.07);
+      this.nitroGain?.gain.setTargetAtTime(0, now, 0.07);
       this.crowdGain?.gain.setTargetAtTime(0, now, 0.07);
       this.windGain?.gain.setTargetAtTime(0, now, 0.07);
       this.surfaceGain?.gain.setTargetAtTime(0, now, 0.07);
@@ -596,12 +614,12 @@ export class SoundEngine {
     const surfVol = offRoad && speedMs > 3 ? Math.min(0.12, speedMs * 0.0038) * this.settings.environment : 0;
     this.surfaceGain?.gain.setTargetAtTime(surfVol, now, 0.04);
 
-    // Tire squeal
+    // Tire squeal (crisp bite on hard dry cornering/slides)
     const squealVol =
-      !offRoad && !isRaining && lateralSlipSpeed > 3.0
-        ? Math.min(0.075, (lateralSlipSpeed - 3.0) * 0.01) * this.settings.environment
+      !offRoad && !isRaining && lateralSlipSpeed > 2.6
+        ? Math.min(0.11, (lateralSlipSpeed - 2.6) * 0.015) * this.settings.environment
         : 0;
-    this.squealFilter?.frequency.setTargetAtTime(980 + Math.min(480, lateralSlipSpeed * 32), now, 0.04);
+    this.squealFilter?.frequency.setTargetAtTime(1020 + Math.min(540, lateralSlipSpeed * 34), now, 0.04);
     this.squealGain?.gain.setTargetAtTime(squealVol, now, 0.04);
 
     // Curb rumble
@@ -612,10 +630,14 @@ export class SoundEngine {
     const rainVol = isRaining ? 0.05 * this.settings.environment : 0;
     this.rainGain?.gain.setTargetAtTime(rainVol, now, 0.18);
 
-    // MGU-K Electric ERS Overtake Boost Whine
+    // MGU-K Electric ERS Overtake Boost Whine + Pressurized Nitro Jet Whoosh
     if (this.ersOsc && this.ersGain) {
       this.ersOsc.frequency.setTargetAtTime(1180 + speedMs * 22 + revCor * 620, now, 0.03);
-      this.ersGain.gain.setTargetAtTime(ersActive ? 0.038 * this.settings.engine : 0, now, 0.04);
+      this.ersGain.gain.setTargetAtTime(ersActive ? 0.042 * this.settings.engine : 0, now, 0.04);
+    }
+    if (this.nitroFilter && this.nitroGain) {
+      this.nitroFilter.frequency.setTargetAtTime(780 + speedMs * 14 + revCor * 520, now, 0.04);
+      this.nitroGain.gain.setTargetAtTime(ersActive ? 0.14 * this.settings.environment : 0, now, 0.05);
     }
 
     // Grandstand Crowd Cheer Swell near main straight / stands
@@ -623,5 +645,33 @@ export class SoundEngine {
       const crowdVol = Math.min(0.085, crowdProximity * (0.04 + Math.min(0.045, speedMs * 0.0007))) * this.settings.environment;
       this.crowdGain.gain.setTargetAtTime(crowdVol, now, 0.16);
     }
+  }
+
+  /** Rolling low-frequency thunderclap boom triggered right after a lightning strike. */
+  public playThunder(): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuf) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const delay = 0.08 + Math.random() * 0.25;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, now + delay);
+    lp.frequency.exponentialRampToValueAtTime(58, now + delay + 2.4);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now + delay);
+    g.gain.linearRampToValueAtTime(0.42 * this.settings.environment, now + delay + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.18 * this.settings.environment, now + delay + 0.55);
+    g.gain.exponentialRampToValueAtTime(0.001, now + delay + 2.6);
+
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.compressor);
+    src.start(now + delay);
+    src.stop(now + delay + 2.7);
   }
 }

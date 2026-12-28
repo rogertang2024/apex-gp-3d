@@ -3527,7 +3527,8 @@ function animate(now: number): void {
         pVec,
         graphics.drawDistance,
         (x, z) => (circuit ? circuit.querySurface(x, z).dist : 999),
-        new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat)
+        new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat),
+        () => soundEngine.playThunder()
       );
       particleSystem.update(dt);
       speedWindEffect.update(

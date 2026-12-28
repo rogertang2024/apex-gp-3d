@@ -704,7 +704,8 @@ export class WeatherSystem {
     focusPos: THREE.Vector3,
     drawDistance: number,
     trackDistFn?: (x: number, z: number) => number,
-    forwardDir?: THREE.Vector3
+    forwardDir?: THREE.Vector3,
+    onLightning?: () => void
   ): void {
     // Keep skybox centered on car and animate drifting clouds / storm flashes
     this.skyElapsed += dt;
@@ -752,6 +753,7 @@ export class WeatherSystem {
       if (this.lightningTimer <= 0) {
         this.lightningTimer = 2.2 + Math.random() * 2.8;
         this.triggerLightningBolt(focusPos, trackDistFn, forwardDir);
+        onLightning?.();
       }
       if (this.lightningFlash > 0) {
         this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.0);
