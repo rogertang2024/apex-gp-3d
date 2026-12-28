@@ -759,7 +759,7 @@ function syncMultiplayerLobbyUi(): void {
 
 function persistCurrentResourcesAndReplay(): void {
   if (playerVehicle) {
-    StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct());
+    StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct());
   }
   if (replayRecorder.getFrameCount() >= 5) {
     const spec = getCarSpecById(selectedCarId);
@@ -970,9 +970,9 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   const startIdx = mySpawn.startIdx;
 
   playerVehicle = new RapierVehicle(world, spec, startPos, startHeading);
-  // Carry over fuel & tire health from the previous race
+  // Carry over fuel, tire health & DRS/ERS boost charge from the previous race
   const savedRes = StorageManager.getPersistedResources();
-  playerVehicle.setResources(savedRes.fuelPct, savedRes.tireWearPct);
+  playerVehicle.setResources(savedRes.fuelPct, savedRes.tireWearPct, savedRes.ersPct);
   playerVisuals = buildFormulaCarMesh(spec);
   playerVisuals.applyCustomization(currentCustomization);
   playerVisuals.setTireWearVisual(savedRes.tireWearPct, 0);
@@ -1031,7 +1031,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   lastNetSendMs = 0;
   brakeHeat = 0;
   lastGearNum = 1;
-  ersChargePct = 100;
+  ersChargePct = savedRes.ersPct;
   slipstreamActive = false;
   wrongDirection = false;
   wrongDirectionTimer = 0;
@@ -3033,7 +3033,7 @@ function animate(now: number): void {
             playerVehicle.rechargeErs();
             doneLabels.push('DRS/ERS 100%');
           }
-          StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct());
+          StorageManager.setPersistedResources(playerVehicle.getFuelPct(), playerVehicle.getTireWearPct(), playerVehicle.getErsPct());
           playerVehicle.resetTo(stop.rejoinPos, stop.heading);
           cameraController.snapTo(stop.rejoinPos, qStop);
           activeRepairStop = null;

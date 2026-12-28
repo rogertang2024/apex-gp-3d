@@ -179,9 +179,12 @@ export class RapierVehicle {
     this.ersPct = 100;
   }
 
-  public setResources(fuelPct: number, tireWearPct: number): void {
+  public setResources(fuelPct: number, tireWearPct: number, ersPct?: number): void {
     this.fuelPct = THREE.MathUtils.clamp(fuelPct, 0, 100);
     this.tireWearPct = THREE.MathUtils.clamp(tireWearPct, 0, 100);
+    if (typeof ersPct === 'number') {
+      this.ersPct = THREE.MathUtils.clamp(ersPct, 0, 100);
+    }
   }
 
   public getErsPct(): number {
@@ -677,8 +680,8 @@ export class RapierVehicle {
     this.tireTempC += (targetTemp - this.tireTempC) * dt * 0.25;
     if (canDrive && speedMs > 1.5) {
       const distStepM = speedMs * dt;
-      const tireDistM = 5100; // 1.5 laps per set of tires
-      const fuelDistM = 6800; // 2.0 laps per full tank
+      const tireDistM = 10200; // 3.0 laps per set of tires
+      const fuelDistM = 10200; // 3.0 laps per full tank
       const offTrackMult = surface === 'gravel' || surface === 'grass' ? 2.2 : 1.0;
       const tireWearDrop = (distStepM / tireDistM) * (90 + Math.abs(this.steerRamp) * 28) * offTrackMult;
       const fuelDrop = (distStepM / fuelDistM) * (70 + this.throttleSmoothed * 50);
