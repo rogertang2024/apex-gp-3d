@@ -3006,6 +3006,8 @@ function animate(now: number): void {
             frontDmg: telemetry.frontWingDamage,
             rearDmg: telemetry.rearWingDamage,
             bodyDmg: telemetry.chassisDamage,
+            tireWear: telemetry.tireWearPct,
+            towed: towActive,
           })
         );
         if (netSession.isHost && aiRacers.length > 0) {

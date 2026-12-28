@@ -86,6 +86,10 @@ export interface CarSnapshot {
   frontDmg?: number;
   rearDmg?: number;
   bodyDmg?: number;
+  /** Tire health (0..100) for remote visual rubber wear & deflation. */
+  tireWear?: number;
+  /** True when the player is being towed by the recovery tow truck. */
+  towed?: boolean;
 }
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
@@ -97,6 +101,7 @@ export function packSnapshot(s: CarSnapshot): number[] {
     round3(s.qx), round3(s.qy), round3(s.qz), round3(s.qw),
     round3(s.speed), round3(s.prog), s.lap, round3(s.steer),
     round3(s.frontDmg ?? 0), round3(s.rearDmg ?? 0), round3(s.bodyDmg ?? 0),
+    Math.round(s.tireWear ?? 100), s.towed ? 1 : 0,
   ];
 }
 
@@ -105,7 +110,7 @@ export function unpackSnapshot(a: unknown): CarSnapshot | null {
   for (let i = 0; i < 11; i++) {
     if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null;
   }
-  const optNum = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const optNum = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
   return {
     px: a[0], py: a[1], pz: a[2],
     qx: a[3], qy: a[4], qz: a[5], qw: a[6],
@@ -113,6 +118,8 @@ export function unpackSnapshot(a: unknown): CarSnapshot | null {
     frontDmg: optNum(a[11]),
     rearDmg: optNum(a[12]),
     bodyDmg: optNum(a[13]),
+    tireWear: optNum(a[14], 100),
+    towed: optNum(a[15]) > 0.5,
   };
 }
 

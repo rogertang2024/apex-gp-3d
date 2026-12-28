@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildFormulaCarMesh, FormulaCarVisuals } from '../vehicles/FormulaCarMesh';
+import { buildTowTruckMesh, TowTruckVisuals } from '../vehicles/TowTruckMesh';
 import { getCarSpecById } from '../vehicles/CarCatalog';
 import { CarSnapshot, NetPlayerInfo, unpackSnapshot } from './protocol';
 
@@ -28,7 +29,12 @@ export class RemoteCar {
   public rearDamage = 0;
   public bodyDamage = 0;
   public totalDamage = 0;
+  public tireWearPct = 100;
+  public isTowed = false;
 
+  private readonly scene: THREE.Scene;
+  private towTruck: TowTruckVisuals | null = null;
+  private towWheelSpin = 0;
   private target = new THREE.Vector3();
   private targetQuat = new THREE.Quaternion();
   private targetSteer = 0;
@@ -38,6 +44,7 @@ export class RemoteCar {
   private fwd = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, info: NetPlayerInfo, spawn: THREE.Vector3, heading: number) {
+    this.scene = scene;
     this.peerId = info.peerId;
     this.name = info.name;
     this.color = info.customization.primaryColor;
@@ -69,6 +76,9 @@ export class RemoteCar {
     this.bodyDamage = s.bodyDmg ?? 0;
     this.totalDamage = this.frontDamage * 0.42 + this.rearDamage * 0.26 + this.bodyDamage * 0.32;
     this.visuals.setDamageState(this.frontDamage, this.rearDamage, this.bodyDamage);
+    this.tireWearPct = s.tireWear ?? 100;
+    this.visuals.setTireWearVisual(this.tireWearPct);
+    this.isTowed = Boolean(s.towed);
     this.lastSnapMs = nowMs;
     if (!this.hasState) {
       // First packet: snap so the car doesn't slide in from the spawn point.
@@ -99,6 +109,26 @@ export class RemoteCar {
     this.wheelSpin += (this.speedMs / 0.355) * dt;
     this.visuals.setWheelBlur(Math.abs(this.speedMs) * 3.6);
     this.visuals.brakeLightMat.emissiveIntensity = this.speedMs < -0.4 ? 2.6 : 0.65;
+    if (this.isTowed) {
+      if (!this.towTruck) {
+        this.towTruck = buildTowTruckMesh();
+        this.scene.add(this.towTruck.root);
+      }
+      this.towTruck.setVisible(true);
+      this.fwd.set(0, 0, 1).applyQuaternion(this.quaternion);
+      this.fwd.y = 0;
+      const fLen = Math.hypot(this.fwd.x, this.fwd.z) || 1;
+      const fx = this.fwd.x / fLen;
+      const fz = this.fwd.z / fLen;
+      this.towTruck.root.position.set(this.position.x + fx * 6.4, 0, this.position.z + fz * 6.4);
+      this.towTruck.root.rotation.y = Math.atan2(fx, fz);
+      this.towTruck.cable.position.set(0, 0.44, -3.55);
+      this.towTruck.cable.scale.set(1, 1, 1.85);
+      this.towWheelSpin += (Math.max(0, this.speedMs) / 0.48) * dt;
+      this.towTruck.updateBeacon(nowMs * 0.001, this.towWheelSpin);
+    } else if (this.towTruck) {
+      this.towTruck.setVisible(false);
+    }
     this.syncMeshes();
   }
 
@@ -106,12 +136,17 @@ export class RemoteCar {
     this.visuals.root.visible = visible;
     this.visuals.contactShadow.visible = visible;
     this.visuals.wheels.forEach((w) => (w.visible = visible));
+    if (this.towTruck) this.towTruck.setVisible(visible && this.isTowed);
   }
 
   dispose(scene: THREE.Scene): void {
     scene.remove(this.visuals.root);
     scene.remove(this.visuals.contactShadow);
     this.visuals.wheels.forEach((w) => scene.remove(w));
+    if (this.towTruck) {
+      scene.remove(this.towTruck.root);
+      this.towTruck = null;
+    }
   }
 
   private syncMeshes(): void {
