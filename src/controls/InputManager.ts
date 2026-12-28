@@ -6,6 +6,13 @@ export class InputManager {
   private shiftDownQueued = false;
   private drsToggle = false;
 
+  // Multi-touch phone / tablet virtual control states
+  private touchThrottle = false;
+  private touchBrake = false;
+  private touchLeft = false;
+  private touchRight = false;
+  private touchBoost = false;
+
   private onCameraCycle?: () => void;
   private onCameraSelect?: (idx: 0 | 1 | 2 | 3) => void;
   private onResetCar?: () => void;
@@ -63,11 +70,75 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
+  public setTouchState(
+    control: 'throttle' | 'brake' | 'left' | 'right' | 'boost',
+    active: boolean
+  ): void {
+    switch (control) {
+      case 'throttle':
+        this.touchThrottle = active;
+        break;
+      case 'brake':
+        this.touchBrake = active;
+        break;
+      case 'left':
+        this.touchLeft = active;
+        break;
+      case 'right':
+        this.touchRight = active;
+        break;
+      case 'boost':
+        this.touchBoost = active;
+        break;
+    }
+  }
+
+  public resetTouch(): void {
+    this.touchThrottle = false;
+    this.touchBrake = false;
+    this.touchLeft = false;
+    this.touchRight = false;
+    this.touchBoost = false;
+  }
+
+  public triggerShiftUp(): void {
+    this.shiftUpQueued = true;
+  }
+
+  public triggerShiftDown(): void {
+    this.shiftDownQueued = true;
+  }
+
+  public toggleDrs(): boolean {
+    this.drsToggle = !this.drsToggle;
+    return this.drsToggle;
+  }
+
+  public triggerCameraCycle(): void {
+    this.onCameraCycle?.();
+  }
+
+  public triggerResetCar(): void {
+    this.onResetCar?.();
+  }
+
+  public triggerTogglePause(): void {
+    this.onTogglePause?.();
+  }
+
+  public triggerToggleMinimap(): void {
+    this.onToggleMinimap?.();
+  }
+
+  public triggerToggleRacingLine(): void {
+    this.onToggleRacingLine?.();
+  }
+
   public poll(controllerSensitivity = 1.0): VehicleInput {
-    let throttle = (this.keys.has('KeyW') || this.keys.has('ArrowUp')) ? 1 : 0;
-    let brake = (this.keys.has('KeyS') || this.keys.has('ArrowDown')) ? 1 : 0;
-    let steer = ((this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ? 1 : 0) -
-                ((this.keys.has('KeyD') || this.keys.has('ArrowRight')) ? 1 : 0);
+    let throttle = (this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchThrottle) ? 1 : 0;
+    let brake = (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake) ? 1 : 0;
+    let steer = ((this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.touchLeft) ? 1 : 0) -
+                ((this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.touchRight) ? 1 : 0);
 
     // Gamepad API support
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -90,6 +161,7 @@ export class InputManager {
       this.keys.has('Space') ||
       this.keys.has('ShiftLeft') ||
       this.keys.has('ShiftRight') ||
+      this.touchBoost ||
       Boolean(pad?.buttons[0]?.pressed);
 
     return {

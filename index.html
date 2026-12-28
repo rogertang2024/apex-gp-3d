@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>APEX GP 3D — Formula 1 Racing Simulator</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -494,6 +494,33 @@
           <div class="dock-section dmg-sec hidden" id="hud-dmg-sec" title="Permanent race damage">
             <span class="dock-kicker" id="hud-dmg-label">DAMAGE</span>
             <span class="dmg-val mono" id="hud-dmg-val">100%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile / Tablet Multi-Touch Controls (auto-shown on touch/small screens) -->
+      <div id="touch-controls" class="touch-controls hidden" aria-label="Touch Driving Controls">
+        <div class="touch-quick-bar">
+          <button type="button" class="touch-pill" id="tc-shift-down">Q−</button>
+          <button type="button" class="touch-pill" id="tc-shift-up">E+</button>
+          <button type="button" class="touch-pill" id="tc-drs">DRS</button>
+          <button type="button" class="touch-pill" id="tc-cam">CAM</button>
+          <button type="button" class="touch-pill" id="tc-line">LINE</button>
+          <button type="button" class="touch-pill" id="tc-map">MAP</button>
+          <button type="button" class="touch-pill warn" id="tc-reset">RESET</button>
+          <button type="button" class="touch-pill" id="tc-pause">⏸</button>
+        </div>
+
+        <div class="touch-steer-pad">
+          <button type="button" class="touch-btn steer" id="tc-left" aria-label="Steer Left">◀</button>
+          <button type="button" class="touch-btn steer" id="tc-right" aria-label="Steer Right">▶</button>
+        </div>
+
+        <div class="touch-pedal-pad">
+          <button type="button" class="touch-btn boost" id="tc-boost" aria-label="ERS Boost / Space">⚡ BOOST</button>
+          <div class="touch-pedal-row">
+            <button type="button" class="touch-btn brake" id="tc-brake" aria-label="Brake or Reverse">BRK / REV</button>
+            <button type="button" class="touch-btn gas" id="tc-gas" aria-label="Accelerate">GAS ▲</button>
           </div>
         </div>
       </div>

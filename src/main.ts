@@ -363,6 +363,7 @@ function openPitStopMenu(stop: RepairStopZone): void {
   $('pitstop-kicker').textContent = stop.isMainPit ? 'PIT LANE · START/FINISH PIT STOP' : 'PIT LANE · TRACKSIDE REPAIR STOP';
   refreshPitStopMenuUi();
   $('pitstop-overlay').classList.remove('hidden');
+  inputManager.resetTouch();
 }
 
 function confirmPitStop(): void {
@@ -641,6 +642,7 @@ function returnToMenuOverlay(openPanelId: string | null = null): void {
   pitMenuOpen = false;
   pitServiceActive = false;
   activeRepairStop = null;
+  inputManager.resetTouch();
   replayBar.classList.add('hidden');
   lightsGantry.classList.add('hidden');
   hud.classList.add('hidden');
@@ -3242,6 +3244,71 @@ function renderUpdateLog(): void {
     .join('');
 }
 
+function initTouchControls(): void {
+  const container = document.getElementById('touch-controls');
+  if (!container) return;
+  const isTouchDevice =
+    (typeof window !== 'undefined' &&
+      ('ontouchstart' in window ||
+        navigator.maxTouchPoints > 0 ||
+        window.matchMedia?.('(pointer: coarse)').matches ||
+        window.innerWidth <= 900));
+  container.classList.toggle('hidden', !isTouchDevice);
+
+  const bindHold = (
+    id: string,
+    control: 'throttle' | 'brake' | 'left' | 'right' | 'boost'
+  ): void => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const setDown = (e: Event) => {
+      e.preventDefault();
+      el.classList.add('pressed');
+      inputManager.setTouchState(control, true);
+    };
+    const setUp = (e: Event) => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+      inputManager.setTouchState(control, false);
+    };
+    el.addEventListener('pointerdown', setDown);
+    el.addEventListener('pointerup', setUp);
+    el.addEventListener('pointercancel', setUp);
+    el.addEventListener('pointerleave', setUp);
+    el.addEventListener('touchstart', setDown, { passive: false });
+    el.addEventListener('touchend', setUp, { passive: false });
+    el.addEventListener('touchcancel', setUp, { passive: false });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  };
+
+  bindHold('tc-gas', 'throttle');
+  bindHold('tc-brake', 'brake');
+  bindHold('tc-left', 'left');
+  bindHold('tc-right', 'right');
+  bindHold('tc-boost', 'boost');
+
+  const bindTap = (id: string, fn: () => void): void => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      fn();
+    });
+  };
+
+  bindTap('tc-shift-up', () => inputManager.triggerShiftUp());
+  bindTap('tc-shift-down', () => inputManager.triggerShiftDown());
+  bindTap('tc-drs', () => {
+    const on = inputManager.toggleDrs();
+    document.getElementById('tc-drs')?.classList.toggle('active', on);
+  });
+  bindTap('tc-cam', () => inputManager.triggerCameraCycle());
+  bindTap('tc-line', () => inputManager.triggerToggleRacingLine());
+  bindTap('tc-map', () => inputManager.triggerToggleMinimap());
+  bindTap('tc-reset', () => inputManager.triggerResetCar());
+  bindTap('tc-pause', () => inputManager.triggerTogglePause());
+}
+
 async function bootstrap(): Promise<void> {
   weatherSystem.setMenuMode(true);
   loadingProgress.style.width = '40%';
@@ -3263,6 +3330,7 @@ async function bootstrap(): Promise<void> {
   renderCircuitList();
   updateMenuSummary();
   renderUpdateLog();
+  initTouchControls();
 
   garageShowroom.showCar(initialSpec, currentCustomization);
 
