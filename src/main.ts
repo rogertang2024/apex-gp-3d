@@ -414,6 +414,19 @@ function showBroadcastToast(
 let replayPlaying = true;
 let replayIndex = 0;
 let replaySpeed = 1;
+let replayTargetCarIdx = 0;
+const replayWheelSpins: number[] = [];
+
+function updateReplayCarLabel(): void {
+  const el = document.getElementById('rep-car-label');
+  if (!el) return;
+  if (replayTargetCarIdx <= 0) {
+    el.textContent = 'YOU';
+  } else {
+    const ai = aiRacers[replayTargetCarIdx - 1];
+    el.textContent = ai ? ai.name.toUpperCase() : `CAR ${replayTargetCarIdx}`;
+  }
+}
 
 // FPS Counter
 let fpsFrames = 0;
@@ -1659,6 +1672,9 @@ const startReplayPlayback = () => {
   appState = 'replay';
   replayIndex = 0;
   replayPlaying = true;
+  replayTargetCarIdx = 0;
+  replayWheelSpins.length = 0;
+  updateReplayCarLabel();
   resultsOverlay.classList.add('hidden');
   menuScreen.classList.add('hidden');
   hud.classList.add('hidden');
@@ -1678,6 +1694,18 @@ $('rep-speed').addEventListener('click', () => {
   $('rep-speed').textContent = `${replaySpeed}x`;
 });
 $('rep-cam').addEventListener('click', () => cameraController.cycleMode());
+$('rep-prev-car').addEventListener('click', () => {
+  const f = replayRecorder.getFrameAt(replayIndex);
+  const count = Math.max(1, f ? Math.min(f.cars.length, 1 + aiRacers.length) : 1);
+  replayTargetCarIdx = (replayTargetCarIdx - 1 + count) % count;
+  updateReplayCarLabel();
+});
+$('rep-next-car').addEventListener('click', () => {
+  const f = replayRecorder.getFrameAt(replayIndex);
+  const count = Math.max(1, f ? Math.min(f.cars.length, 1 + aiRacers.length) : 1);
+  replayTargetCarIdx = (replayTargetCarIdx + 1) % count;
+  updateReplayCarLabel();
+});
 $('rep-scrubber').addEventListener('input', (e) => {
   replayIndex = Number((e.target as HTMLInputElement).value);
 });
@@ -3210,23 +3238,46 @@ function animate(now: number): void {
       drawMinimap();
     }
   } else if (appState === 'replay' && playerVisuals) {
-    if (replayPlaying) {
-      replayIndex = (replayIndex + dt * 30 * replaySpeed) % Math.max(1, replayRecorder.getFrameCount());
+    const totalFrames = replayRecorder.getFrameCount();
+    if (replayPlaying && totalFrames > 1) {
+      replayIndex = (replayIndex + dt * 30 * replaySpeed) % totalFrames;
       $<HTMLInputElement>('rep-scrubber').value = String(Math.floor(replayIndex));
     }
-    const frame = replayRecorder.getFrameAt(replayIndex);
-    if (frame && frame.cars.length > 0) {
+    const idxA = Math.floor(replayIndex);
+    const idxB = totalFrames > 1 ? Math.min(totalFrames - 1, idxA + 1) : idxA;
+    const alpha = Math.max(0, Math.min(1, replayIndex - idxA));
+    const frameA = replayRecorder.getFrameAt(idxA);
+    const frameB = replayRecorder.getFrameAt(idxB);
+    if (frameA && frameB && frameA.cars.length > 0) {
       const syncReplayCar = (
         vis: FormulaCarVisuals,
-        cf: (typeof frame.cars)[number],
+        carSlot: number,
+        cfA: (typeof frameA.cars)[number],
+        cfB: (typeof frameB.cars)[number] | undefined,
         emitFx: boolean,
         isPlayerCar: boolean
-      ) => {
-        const pos = new THREE.Vector3(cf.px, cf.py, cf.pz);
-        const quat = new THREE.Quaternion(cf.qx, cf.qy, cf.qz, cf.qw);
-        const fDmg = cf.frontDmg ?? 0;
-        const rDmg = cf.rearDmg ?? 0;
-        const bDmg = cf.bodyDmg ?? 0;
+      ): { pos: THREE.Vector3; quat: THREE.Quaternion; speedMs: number } => {
+        const b = cfB && cfB.id === cfA.id ? cfB : cfA;
+        const pos = new THREE.Vector3(cfA.px, cfA.py, cfA.pz).lerp(
+          new THREE.Vector3(b.px, b.py, b.pz),
+          alpha
+        );
+        const quat = new THREE.Quaternion(cfA.qx, cfA.qy, cfA.qz, cfA.qw).slerp(
+          new THREE.Quaternion(b.qx, b.qy, b.qz, b.qw),
+          alpha
+        );
+        const steer = THREE.MathUtils.lerp(cfA.steer, b.steer, alpha);
+        const speedKmh = THREE.MathUtils.lerp(cfA.speedKmh, b.speedKmh, alpha);
+        const speedMs = speedKmh / 3.6;
+        const fDmg = cfA.frontDmg ?? 0;
+        const rDmg = cfA.rearDmg ?? 0;
+        const bDmg = cfA.bodyDmg ?? 0;
+
+        // Smooth continuous forward wheel spin eliminates the 30Hz wagon-wheel backwards illusion!
+        const prevSpin = replayWheelSpins[carSlot] ?? 0;
+        const nextSpin = replayPlaying ? prevSpin + (speedMs / 0.355) * dt * replaySpeed : prevSpin;
+        replayWheelSpins[carSlot] = nextSpin;
+
         vis.root.position.copy(pos);
         vis.root.quaternion.copy(quat);
         const yawOnly = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
@@ -3234,15 +3285,15 @@ function animate(now: number): void {
         vis.contactShadow.rotation.set(-Math.PI / 2, 0, yawOnly.y);
         vis.setDamageState(fDmg, rDmg, bDmg);
         vis.setTireWearVisual(100, fDmg * 0.42 + rDmg * 0.26 + bDmg * 0.32);
-        vis.setWheelBlur(cf.speedKmh);
-        vis.steeringWheel.rotation.z = cf.steer * 2.2;
+        vis.setWheelBlur(Math.abs(speedKmh));
+        vis.steeringWheel.rotation.z = steer * 2.2;
         for (let w = 0; w < 4; w++) {
           const wLocal = vis.wheelRestOffsets[w].clone();
           const wPos = wLocal.applyQuaternion(quat).add(pos);
           vis.wheels[w].position.copy(wPos);
-          const steerQ = w < 2 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), cf.steer) : new THREE.Quaternion();
+          const steerQ = w < 2 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), steer) : new THREE.Quaternion();
           const camberQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), vis.wheelDamageCamber[w]);
-          const spinQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), cf.wheelRot);
+          const spinQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), nextSpin);
           vis.wheels[w].quaternion.copy(quat).multiply(steerQ).multiply(camberQ).multiply(spinQ);
         }
 
@@ -3250,7 +3301,7 @@ function animate(now: number): void {
           const totalDmg = fDmg * 0.42 + rDmg * 0.26 + bDmg * 0.32;
           const onFire = totalDmg > 0.85;
           const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
-          const vel = fwd.multiplyScalar(cf.speedKmh / 3.6);
+          const vel = fwd.multiplyScalar(speedMs);
           if (totalDmg >= 0.32) {
             const sev = THREE.MathUtils.clamp((totalDmg - 0.32) / 0.45, 0, 1);
             if (Math.random() < 0.65 + sev * 0.35) {
@@ -3271,31 +3322,45 @@ function animate(now: number): void {
             fireLight.intensity = 0;
           }
         }
+        return { pos, quat, speedMs };
       };
 
-      const pf = frame.cars[0];
-      const pVec = new THREE.Vector3(pf.px, pf.py, pf.pz);
-      const pQuat = new THREE.Quaternion(pf.qx, pf.qy, pf.qz, pf.qw);
-      syncReplayCar(playerVisuals, pf, replayPlaying, true);
-      playerVisuals.helmetGroup.visible = cameraController.mode !== 'cockpit';
-      cameraController.update(camera, pVec, pQuat, pf.speedKmh / 3.6, 0, 0, dt);
-
-      for (let i = 1; i < frame.cars.length && i - 1 < aiRacers.length; i++) {
-        syncReplayCar(aiRacers[i - 1].visuals, frame.cars[i], replayPlaying, false);
+      const poses: Array<{ pos: THREE.Vector3; quat: THREE.Quaternion; speedMs: number }> = [];
+      poses.push(syncReplayCar(playerVisuals, 0, frameA.cars[0], frameB.cars[0], replayPlaying, true));
+      for (let i = 1; i < frameA.cars.length && i - 1 < aiRacers.length; i++) {
+        poses.push(syncReplayCar(aiRacers[i - 1].visuals, i, frameA.cars[i], frameB.cars[i], replayPlaying, false));
       }
+
+      const maxSlot = poses.length - 1;
+      if (replayTargetCarIdx > maxSlot) {
+        replayTargetCarIdx = 0;
+        updateReplayCarLabel();
+      }
+      const focusPose = poses[replayTargetCarIdx] || poses[0];
+
+      // Hide helmet only on the car currently being watched in Cockpit camera mode
+      playerVisuals.helmetGroup.visible = !(replayTargetCarIdx === 0 && cameraController.mode === 'cockpit');
+      for (let i = 0; i < aiRacers.length; i++) {
+        aiRacers[i].visuals.helmetGroup.visible = !(replayTargetCarIdx === i + 1 && cameraController.mode === 'cockpit');
+      }
+
+      cameraController.update(camera, focusPose.pos, focusPose.quat, focusPose.speedMs, 0, 0, dt);
 
       if (replayPlaying) {
         particleSystem.update(dt * replaySpeed);
       }
+      const cloudCover = weatherSystem.getCloudCover();
+      envController?.update(now * 0.001, focusPose.pos, weatherSystem.isNight(), cloudCover);
+      circuit?.updateAtmosphere?.(now * 0.001, cloudCover);
       weatherSystem.update(
         dt,
-        pVec,
+        focusPose.pos,
         graphics.drawDistance,
         (x, z) => (circuit ? circuit.querySurface(x, z).dist : 999),
-        new THREE.Vector3(0, 0, 1).applyQuaternion(pQuat)
+        new THREE.Vector3(0, 0, 1).applyQuaternion(focusPose.quat)
       );
-      sunLight.position.set(pVec.x + 55, pVec.y + 85, pVec.z + 35);
-      sunLight.target.position.copy(pVec);
+      sunLight.position.set(focusPose.pos.x + 55, focusPose.pos.y + 85, focusPose.pos.z + 35);
+      sunLight.target.position.copy(focusPose.pos);
     }
   }
 
