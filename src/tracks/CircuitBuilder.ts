@@ -195,6 +195,7 @@ export function buildCircuit(
 
   const atmosphereUniforms = {
     uWetness: { value: 0.0 },
+    uSnowiness: { value: 0.0 },
     uCloudTime: { value: 0.0 },
     uCloudCover: { value: 0.0 },
   };
@@ -209,11 +210,12 @@ export function buildCircuit(
   groundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uCloudTime = atmosphereUniforms.uCloudTime;
     shader.uniforms.uCloudCover = atmosphereUniforms.uCloudCover;
+    shader.uniforms.uSnowiness = atmosphereUniforms.uSnowiness;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uCloudTime;\nuniform float uCloudCover;\nvarying vec3 vGroundWorld;')
+      .replace('#include <common>', '#include <common>\nuniform float uCloudTime;\nuniform float uCloudCover;\nuniform float uSnowiness;\nvarying vec3 vGroundWorld;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -223,10 +225,16 @@ export function buildCircuit(
          vec2 cp = vGroundWorld.xz * 0.0042 + vec2(uCloudTime * 0.018, uCloudTime * 0.009);
          float cloudWave = sin(cp.x * 2.1 + sin(cp.y * 1.7)) * cos(cp.y * 1.9 - sin(cp.x * 1.3));
          float cloudShadow = mix(1.0, mix(0.80, 1.0, smoothstep(-0.18, 0.35, cloudWave)), uCloudCover);
-         diffuseColor.rgb *= macroVar * cloudShadow;`
+         diffuseColor.rgb *= macroVar * cloudShadow;
+         // Full bright winter snow blanket over the entire outside terrain in Snow weather
+         if (uSnowiness > 0.01) {
+           float drift = 0.92 + 0.08 * sin(gp.x * 4.5 + cos(gp.y * 3.8));
+           vec3 snowCol = vec3(0.90, 0.94, 0.98) * drift * cloudShadow;
+           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(uSnowiness * 0.96, 0.0, 0.96));
+         }`
       );
   };
-  groundMat.customProgramCacheKey = () => 'apexgp-ground-macro-v2';
+  groundMat.customProgramCacheKey = () => 'apexgp-ground-macro-v3';
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.y = -0.18;
@@ -1204,10 +1212,12 @@ export function buildCircuit(
 
   function setSnowiness(snowiness: number): void {
     currentSnowiness = THREE.MathUtils.clamp(snowiness, 0, 1);
+    atmosphereUniforms.uSnowiness.value = currentSnowiness;
     if (currentSnowiness > 0.01) {
       // Blankets the track surface, shoulders, and surrounding terrain in crisp winter snow
-      groundMat.color.copy(baseGroundColor).lerp(new THREE.Color(0xeef5fc), currentSnowiness);
-      runoffMat.color.copy(baseRunoffColor).lerp(new THREE.Color(0xe4edf6), currentSnowiness);
+      groundMat.color.copy(baseGroundColor);
+      groundMat.roughness = 0.90;
+      runoffMat.color.copy(baseRunoffColor).lerp(new THREE.Color(0xeef5fc), currentSnowiness);
       asphaltMat.color.copy(baseAsphaltColor).lerp(new THREE.Color(0xdbe7f3), currentSnowiness * 0.85);
       asphaltMat.roughness = THREE.MathUtils.lerp(0.86, 0.68, currentSnowiness);
       wetOverlayMat.color.setHex(0xedf4fb);
@@ -1216,6 +1226,7 @@ export function buildCircuit(
       wetOverlayMat.opacity = 0.48 * currentSnowiness;
     } else {
       groundMat.color.copy(baseGroundColor);
+      groundMat.roughness = definition.biome === 'street_harbor' ? 0.85 : 0.92;
       runoffMat.color.copy(baseRunoffColor);
       asphaltMat.color.copy(baseAsphaltColor);
       asphaltMat.roughness = 0.86;

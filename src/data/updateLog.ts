@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Fixed Snow weather so the entire outside terrain is covered in a bright powdery snow blanket instead of staying dark green.',
       'Replaced rocky brown circuit ground with lush mowed F1 green turf across European and Alpine tracks.',
       'Improved engine fire flipbook shape and velocity cohesion so flames form a full, natural plume in top view as well as chase and cockpit views.',
       'AAA Visual, Lighting & UI Overhaul: richer natural colors & selective vibrance, crisp S-curve micro-contrast, brighter sunlight & deeper azure skies, clear-day fog pushed far back to remove haze, restrained bloom, lower cinematic chase camera perspective, and upgraded carbon-glass motorsport HUD/menu styling.',
