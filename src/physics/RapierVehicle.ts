@@ -222,14 +222,14 @@ export class RapierVehicle {
     closingSpeedMs: number,
     zone: 'front' | 'rear' | 'side'
   ): { addedDmg: number; wingBroken: boolean } {
-    if (closingSpeedMs <= 2.2) {
+    if (closingSpeedMs <= 3.8) {
       return { addedDmg: 0, wingBroken: false };
     }
     const prevFront = this.frontWingDamage;
     const prevRear = this.rearWingDamage;
-    // Normal bumps remain 1.1x tougher (~5-6 hits to smoke); catastrophic 150-310+ km/h slams deal heavy damage!
-    const baseSev = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18) / 1.1;
-    const extremeBonus = closingSpeedMs > 36 ? Math.min(0.32, (closingSpeedMs - 36) / 110.0) : 0;
+    // Reduced overall damage levels so grazing contacts don't shred cars and normal bumps take many hits to smoke/fire
+    const baseSev = THREE.MathUtils.clamp((closingSpeedMs - 3.8) / 135.0, 0.008, 0.105) / 1.15;
+    const extremeBonus = closingSpeedMs > 45 ? Math.min(0.18, (closingSpeedMs - 45) / 185.0) : 0;
     const severity = baseSev + extremeBonus;
 
     if (zone === 'front') {

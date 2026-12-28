@@ -151,9 +151,9 @@ export function createAiRacers(
       rearDamage: 0,
       bodyDamage: 0,
       applyImpactDamage(closingSpeedMs: number, zone: 'front' | 'rear' | 'side') {
-        if (closingSpeedMs <= 2.2) return;
-        // Exact parity with player car: ~5 solid bumps to smoke (32% dmg), ~12-14 bumps to fire (85% dmg)
-        const sev = THREE.MathUtils.clamp((closingSpeedMs - 2.2) / 72.0, 0.015, 0.18);
+        if (closingSpeedMs <= 3.8) return;
+        // Reduced overall damage parity with player car
+        const sev = THREE.MathUtils.clamp((closingSpeedMs - 3.8) / 135.0, 0.008, 0.105);
         if (zone === 'front') {
           this.frontDamage = THREE.MathUtils.clamp(this.frontDamage + sev * 0.85, 0, 1);
           this.bodyDamage = THREE.MathUtils.clamp(this.bodyDamage + sev * 0.48, 0, 1);

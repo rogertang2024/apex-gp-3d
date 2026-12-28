@@ -519,13 +519,16 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
     expect(rub.addedDmg).toBe(0);
     expect(vehicle.getIntegrityPct()).toBe(100);
 
-    // Heavy nose-first hit deals moderate damage without instant smoke/fire; 4 solid hits cross wing-snap & smoke
+    // Heavy nose-first hit deals lighter damage without instant smoke/fire
     const hit1 = vehicle.applyImpactDamage(18.5, 'front');
-    expect(hit1.addedDmg).toBeGreaterThan(0.1);
-    expect(hit1.addedDmg).toBeLessThan(0.25);
-    expect(vehicle.getIntegrityPct()).toBeGreaterThan(80);
-    expect(vehicle.getIntegrityPct()).toBeLessThan(95);
+    expect(hit1.addedDmg).toBeGreaterThan(0.05);
+    expect(hit1.addedDmg).toBeLessThan(0.15);
+    expect(vehicle.getIntegrityPct()).toBeGreaterThan(88);
+    expect(vehicle.getIntegrityPct()).toBeLessThan(98);
 
+    vehicle.applyImpactDamage(18.5, 'front');
+    vehicle.applyImpactDamage(18.5, 'front');
+    vehicle.applyImpactDamage(18.5, 'front');
     vehicle.applyImpactDamage(18.5, 'front');
     vehicle.applyImpactDamage(18.5, 'front');
     const hit4 = vehicle.applyImpactDamage(18.5, 'front');
@@ -828,8 +831,8 @@ describe('Collision Damage Physics (Permanent Unrepairable Race Damage)', () => 
       const playerDmg = (100 - pVeh.getIntegrityPct()) / 100;
       const aiDmg = aiTarget.frontDamage * 0.42 + aiTarget.rearDamage * 0.26 + aiTarget.bodyDamage * 0.32;
       expect(aiDmg).toBeGreaterThanOrEqual(playerDmg - 0.02);
-      expect(aiDmg).toBeGreaterThanOrEqual(0.32); // smoking after ~5 solid bumps
-      expect(aiDmg).toBeLessThan(0.85); // still NOT on fire yet
+      expect(aiDmg).toBeGreaterThanOrEqual(0.12); // lower overall damage after 5 bumps
+      expect(aiDmg).toBeLessThan(0.45); // far from catching fire
 
       // Start/Finish Main Pit Stop exists alongside the 2 mid-lap bays
       expect(circuit.repairStops.length).toBe(3);
