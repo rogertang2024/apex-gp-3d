@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Improved cornering grip, yaw turn-in authority, and ground-effect downforce while heavily reducing barrier launch lift so cars carve tight turns smoothly without flying off the road.',
       'Decreased collision damage levels for both player and AI cars (~45% less damage per hit, higher graze threshold) so cars last much longer before smoking or catching fire.',
       'Added powdery snow accumulation on top of all grandstand roofs and on upward-facing bodywork of player, AI, and multiplayer cars during Snow weather.',
       'Removed the remaining rocky brown/yellow photo texture and yellow tint on desert circuits (including Sakhir) so all outdoor circuits now feature lush mowed green F1 turf and green trees.',

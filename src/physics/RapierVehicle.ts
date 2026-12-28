@@ -329,10 +329,10 @@ export class RapierVehicle {
       const lowSpeedAngle = Math.min(maxLockRad, maxLockRad * (0.9 + 0.1 * sensBoost));
       const effectiveLimit = THREE.MathUtils.lerp(lowSpeedAngle, gripLimitAngle, speedFade);
 
-      const maxLatAccel = (28 + 0.008 * absSpeed * absSpeed) * surfaceGrip * (this.spec.handling / 90);
-      const maxYawRate = (1.25 * maxLatAccel) / Math.max(7.5, absSpeed);
+      const maxLatAccel = (38 + 0.011 * absSpeed * absSpeed) * surfaceGrip * (this.spec.handling / 90);
+      const maxYawRate = (1.35 * maxLatAccel) / Math.max(7.0, absSpeed);
       const yawExcess = Math.max(0, steerSign * yawRateY - maxYawRate);
-      const guardedLimit = Math.max(0.08, effectiveLimit - yawExcess * 0.2);
+      const guardedLimit = Math.max(0.10, effectiveLimit - yawExcess * 0.16);
 
       desiredSteer = sCurved * guardedLimit;
     } else {
@@ -549,7 +549,7 @@ export class RapierVehicle {
           ? 0.90 + ((tireHealthFrac - 0.4) / 0.6) * 0.10
           : 0.58 + (tireHealthFrac / 0.4) * 0.32;
       const peakGrip =
-        Math.max(3000, suspForce) * (isFront ? 2.15 : 2.10) * surfaceGrip * handlingScale * dmgGripFactor * tireGripFactor;
+        Math.max(3600, suspForce) * (isFront ? 2.55 : 2.48) * surfaceGrip * handlingScale * dmgGripFactor * tireGripFactor;
       let latForce: number;
       if (Math.abs(vLong) < 3.0) {
         latForce = THREE.MathUtils.clamp(-vLat * 1100 * surfaceGrip, -peakGrip, peakGrip);
@@ -620,16 +620,16 @@ export class RapierVehicle {
     if (wheelsOnGround >= 2 && absFwdSpeed > 0.8) {
       const sensScale = 0.85 + 0.35 * THREE.MathUtils.clamp(controls.steeringSensitivity, 0.5, 2.5);
       const handlingBalance = (this.spec.handling / 90) * surfaceGrip * sensScale;
-      const maxLatAccel = (30 + 0.0085 * absFwdSpeed * absFwdSpeed) * handlingBalance * (controls.physicsMode === 'arcade' ? 1.2 : 1.0);
-      const maxYawRate = maxLatAccel / Math.max(5.8, absFwdSpeed);
+      const maxLatAccel = (38 + 0.0115 * absFwdSpeed * absFwdSpeed) * handlingBalance * (controls.physicsMode === 'arcade' ? 1.2 : 1.0);
+      const maxYawRate = maxLatAccel / Math.max(5.5, absFwdSpeed);
 
       const idealYawRate = THREE.MathUtils.clamp(
-        (forwardSpeed / WHEELBASE_M) * Math.tan(this.steerAngle) * 1.42,
+        (forwardSpeed / WHEELBASE_M) * Math.tan(this.steerAngle) * 1.62,
         -maxYawRate,
         maxYawRate
       );
       const yawError = idealYawRate - av.y;
-      const yawGain = controls.physicsMode === 'arcade' ? 9000 : 7200;
+      const yawGain = controls.physicsMode === 'arcade' ? 10500 : 8800;
       const instabilityWobble = isOnFire
         ? Math.sin(performance.now() * 0.012) * 1400
         : isSmoking
@@ -643,7 +643,7 @@ export class RapierVehicle {
     if (wheelsOnGround > 0) {
       const aeroHealth = 1.0 - this.frontWingDamage * 0.18 - this.rearWingDamage * 0.15;
       const downforceCoeff = (this.spec.downforce / 90) * (this.drsActive ? 0.90 : 1.22) * wakeDownforceMultiplier * aeroHealth;
-      const downforce = Math.min(24000, speedMs * speedMs * 2.8 * downforceCoeff);
+      const downforce = Math.min(32000, speedMs * speedMs * 3.8 * downforceCoeff);
       const dfVec = up.clone().multiplyScalar(-downforce);
       this.body.addForce({ x: dfVec.x, y: dfVec.y, z: dfVec.z }, true);
     }

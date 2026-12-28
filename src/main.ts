@@ -2654,9 +2654,9 @@ function animate(now: number): void {
           const fwdDot = rx * fwdRebound.x + rz * fwdRebound.z;
           const clampRev = input.brake > 0.05 ? 0 : fwdDot < 0 ? -fwdDot : 0;
           const launchVy =
-            wallImpactSpeed > 32
-              ? Math.min(10.5, 3.0 + (wallImpactSpeed - 32) * 0.16)
-              : Math.min(lv.y, 0.5);
+            wallImpactSpeed > 52
+              ? Math.min(2.2, 0.8 + (wallImpactSpeed - 52) * 0.04)
+              : Math.min(lv.y, 0.25);
           playerVehicle.body.setLinvel(
             {
               x: rx + fwdRebound.x * clampRev,
