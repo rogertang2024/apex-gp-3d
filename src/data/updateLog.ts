@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Fixed daytime Thunderstorm darkness: non-night storms now use bright overcast stormy daylight (2.65 sun, 1.15 hemi, lighter storm sky & fog) since stadium floodlights only turn on at night.',
       'Upgraded sound effects: added pressurized nitro boost jet whoosh, rolling thunderclap rumble after lightning strikes in Thunderstorm mode, and crisper dry-asphalt tire squeal.',
       'Brightened Thunderstorm ambient, sunlight, skybox, and fog visibility so you can clearly see the road, barriers, and cars between lightning flashes while keeping the moody storm look.',
       'Changed the ERS speed boost rear exhaust effect from orange fire to a glowing electric-blue/cyan nitro jet.',
