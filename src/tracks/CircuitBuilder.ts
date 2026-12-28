@@ -1215,16 +1215,20 @@ export function buildCircuit(
       runoffMat.color.copy(baseRunoffColor).lerp(new THREE.Color(0xeef5fc), currentSnowiness);
       asphaltMat.color.copy(baseAsphaltColor).lerp(new THREE.Color(0xdbe7f3), currentSnowiness * 0.85);
       asphaltMat.roughness = THREE.MathUtils.lerp(0.86, 0.68, currentSnowiness);
-      wetOverlayMat.color.setHex(0xedf4fb);
-      wetOverlayMat.roughness = 0.90;
+      wetOverlayMat.color.setHex(0xf1f5f9);
+      wetOverlayMat.emissive.setHex(0x475e78);
+      wetOverlayMat.emissiveIntensity = 0.72 * currentSnowiness;
+      wetOverlayMat.roughness = 0.88;
       wetOverlayMat.metalness = 0.02;
-      wetOverlayMat.opacity = 0.48 * currentSnowiness;
+      wetOverlayMat.opacity = 0.68 * currentSnowiness;
     } else {
       groundMat.color.copy(baseGroundColor);
       groundMat.roughness = definition.biome === 'street_harbor' ? 0.85 : 0.92;
       runoffMat.color.copy(baseRunoffColor);
       asphaltMat.color.copy(baseAsphaltColor);
       asphaltMat.roughness = 0.86;
+      wetOverlayMat.emissive.setHex(0x000000);
+      wetOverlayMat.emissiveIntensity = 0;
       setWetness(currentWetness);
     }
   }

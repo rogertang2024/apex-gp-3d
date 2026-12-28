@@ -5,10 +5,10 @@ import { CircuitBuildResult, TRACK_SAMPLES } from '../tracks/CircuitBuilder';
 import { buildFormulaCarMesh, FormulaCarVisuals } from '../vehicles/FormulaCarMesh';
 
 const DIFFICULTY_SPEED_SCALE: Record<DifficultyLevel, number> = {
-  beginner: 0.90,
-  intermediate: 1.03,
-  professional: 1.10,
-  expert: 1.16,
+  beginner: 0.92,
+  intermediate: 1.08,
+  professional: 1.18,
+  expert: 1.28,
 };
 
 export interface PlayerObstructionTarget {
@@ -82,8 +82,8 @@ export function createAiRacers(
   isChampionship = false
 ): AiRacer[] {
   const racers: AiRacer[] = [];
-  // Championship rounds boost AI race pace for a stiffer title challenge
-  const diffScale = DIFFICULTY_SPEED_SCALE[difficulty] * (isChampionship ? 1.07 : 1.0);
+  // Championship rounds boost AI race pace significantly for a fierce title challenge
+  const diffScale = DIFFICULTY_SPEED_SCALE[difficulty] * (isChampionship ? 1.10 : 1.0);
 
   for (let i = 0; i < count; i++) {
     const spec = specs[i % specs.length];
@@ -202,8 +202,8 @@ export function createAiRacers(
         // Look ahead for corner curvature with realistic high-downforce F1 cornering speeds
         const lookAheadIdx = (Math.floor(progressFloat) + 18) % TRACK_SAMPLES;
         const aheadCurv = Math.abs(circuit.points[lookAheadIdx].curvature);
-        const cornerCapMs = aheadCurv > 0.012 ? 48 : aheadCurv > 0.006 ? 66 : 106;
-        const cornerDiffFactor = Math.min(1.08, 0.84 + diffScale * 0.20);
+        const cornerCapMs = aheadCurv > 0.012 ? 62 : aheadCurv > 0.006 ? 80 : 124;
+        const cornerDiffFactor = Math.min(1.22, 0.88 + diffScale * 0.24);
         const wetFactor = (1 - wetness * 0.22) * (1 - snowiness * 0.22);
 
         // Occasional minor mistake on beginner only (never during launch or when player is attacking)

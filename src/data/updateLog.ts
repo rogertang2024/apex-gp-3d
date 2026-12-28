@@ -14,6 +14,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-28',
     label: 'December 28, 2026',
     updates: [
+      'Made higher difficulties and Championship rounds significantly tougher (Expert 1.28×, Championship +10% bonus, much faster AI corner speeds) and made road snow clearly visible at night with moonlight-lit snow sheen.',
       'Boosted token rewards for Championship rounds (1.6×) and Multiplayer races (1.5×, stackable), and increased Championship AI race pace (+7%) for tougher title rounds.',
       'Extended both Fuel and Tires to last 3.0 laps (10,200m) so you pit less often, and made DRS/ERS boost charge carry over from race to race alongside fuel and tire health.',
       'Added a 20-token tow truck penalty when dispatched, and made pit stop servicing mandatory (cannot refuse or skip) for any item at 0% after being towed.',
