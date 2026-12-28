@@ -89,6 +89,7 @@ export const UPDATE_LOG_ENTRIES: UpdateLogDay[] = [
     date: '2026-12-03',
     label: 'December 3, 2026',
     updates: [
+      'Core game built: Apex GP 3D foundation with TypeScript + Vite + Three.js + Rapier3D 60 Hz physics, Formula 1 PBR car & cockpit dash, initial circuit, cameras (Cockpit/Front/Top), grandstands & spectators, 6 cars with garage customization, AI racers, game modes (Practice, Time Trial, Grand Prix, Qualifying, Championship), weather & time of day, procedural V6 engine audio, replay scrubbing, and unit tests.',
       'Upgraded trackside barricades to fully block leaving the track and removed grass and hills from the middle of the road.',
       'Improved car turning physics and braking behavior.',
       'Improved sky clouds and made grandstand spectators look more like real people.',
