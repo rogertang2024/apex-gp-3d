@@ -12,6 +12,7 @@ import {
 export interface EnvironmentController {
   update: (timeSec: number, playerPos: THREE.Vector3, nightMode: boolean, cloudCover?: number) => void;
   setCrowdDensity: (density: number) => void;
+  setSnowiness: (snowiness: number) => void;
 }
 
 function createOrganicFoliageGeometry(): THREE.BufferGeometry {
@@ -154,6 +155,8 @@ export function buildEnvironment(
   });
   const seatRowMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.22 });
+  const roofSnowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.92, metalness: 0.0 });
+  const roofSnowCaps: THREE.Mesh[] = [];
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.32 });
 
   interface PersonSlot {
@@ -292,6 +295,13 @@ export function buildEnvironment(
     roof.rotation.z = -0.06;
     roof.castShadow = true;
     group.add(roof);
+    const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.28, cfg.length + 1.9), roofSnowMat);
+    roofSnow.position.set(6.42, 9.56, 0);
+    roofSnow.rotation.z = -0.06;
+    roofSnow.receiveShadow = true;
+    roofSnow.visible = false;
+    group.add(roofSnow);
+    roofSnowCaps.push(roofSnow);
     const frontFascia = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.62, cfg.length + 2.1), fasciaMat);
     frontFascia.position.set(-1.35, 9.66, 0);
     group.add(frontFascia);
@@ -1241,5 +1251,12 @@ export function buildEnvironment(
     });
   }
 
-  return { update, setCrowdDensity };
+  function setSnowiness(snowiness: number): void {
+    const show = snowiness > 0.05;
+    for (let i = 0; i < roofSnowCaps.length; i++) {
+      roofSnowCaps[i].visible = show;
+    }
+  }
+
+  return { update, setCrowdDensity, setSnowiness };
 }

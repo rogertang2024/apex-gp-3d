@@ -904,8 +904,10 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   const spec = getEffectiveCarSpec(selectedCarId);
 
   weatherSystem.configure(weatherType, timeOfDay, graphics.drawDistance);
+  const raceSnowiness = weatherSystem.getSnowiness();
   circ.setWetness(weatherSystem.getWetness());
-  circ.setSnowiness(weatherSystem.getSnowiness());
+  circ.setSnowiness(raceSnowiness);
+  envController?.setSnowiness(raceSnowiness);
 
   const isOnline = Boolean(onlinePlayers && onlinePlayers.length > 0);
   const humanCount = isOnline ? onlinePlayers!.length : 1;
@@ -932,6 +934,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   playerVisuals = buildFormulaCarMesh(spec);
   playerVisuals.applyCustomization(currentCustomization);
   playerVisuals.setTireWearVisual(savedRes.tireWearPct, 0);
+  playerVisuals.setSnowiness(raceSnowiness);
   scene.add(playerVisuals.root);
   scene.add(playerVisuals.contactShadow);
   playerVisuals.wheels.forEach((w) => scene.add(w));
@@ -945,6 +948,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
       const spawnElevated = pose.pos.clone();
       spawnElevated.y += 0.55;
       const rc = new RemoteCar(scene, p, spawnElevated, pose.heading);
+      rc.visuals.setSnowiness(raceSnowiness);
       rc.totalProgress = pose.initialProgress;
       remoteCars.set(p.peerId, rc);
     }
@@ -966,6 +970,7 @@ function startRaceSessionReady(onlinePlayers?: NetPlayerInfo[], onlineSettings?:
   // AI Racers (with kinematic Rapier colliders)
   if (activeAiCount > 0) {
     aiRacers = createAiRacers(scene, circ, CAR_CATALOG, activeAiCount, difficulty, world);
+    for (const ai of aiRacers) ai.visuals.setSnowiness(raceSnowiness);
   }
 
   // Reset timing

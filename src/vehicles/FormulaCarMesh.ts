@@ -34,6 +34,7 @@ export interface FormulaCarVisuals {
   setDrsOpen: (open: boolean) => void;
   setDamageState: (frontDmg: number, rearDmg: number, bodyDmg: number) => void;
   setTireWearVisual: (wearPct: number, damageFrac?: number) => void;
+  setSnowiness: (snowiness: number) => void;
 }
 
 type GlbKey = 'f226' | 'f222';
@@ -214,6 +215,7 @@ interface BodyShaderUniforms {
   uFrontDmg: { value: number };
   uRearDmg: { value: number };
   uBodyDmg: { value: number };
+  uSnowiness: { value: number };
 }
 
 function attachBodyLiveryShader(
@@ -232,6 +234,7 @@ function attachBodyLiveryShader(
     shader.uniforms.uFrontDmg = uniforms.uFrontDmg;
     shader.uniforms.uRearDmg = uniforms.uRearDmg;
     shader.uniforms.uBodyDmg = uniforms.uBodyDmg;
+    shader.uniforms.uSnowiness = uniforms.uSnowiness;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -332,6 +335,7 @@ function attachBodyLiveryShader(
          uniform float uFrontDmg;
          uniform float uRearDmg;
          uniform float uBodyDmg;
+         uniform float uSnowiness;
          varying vec3 vRestPos;
          varying vec3 vRestNormal;
          varying float vDentAmount;
@@ -475,15 +479,26 @@ function attachBodyLiveryShader(
          float underAO = mix(0.66, 1.0, smoothstep(0.03, 0.29, vRestPos.y));
          float downwardAO = mix(0.78, 1.0, smoothstep(-0.55, 0.15, rn.y));
          float dentCreaseAO = 1.0 - vDentAmount * 0.26;
-         diffuseColor.rgb = paintCol * underAO * downwardAO * detailDarken * dentCreaseAO;`
+         vec3 finalPaint = paintCol * underAO * downwardAO * detailDarken * dentCreaseAO;
+
+         // Powdery snow dusting on upward-facing bodywork when Snow weather is active
+         float snowCoat = 0.0;
+         if (uSnowiness > 0.01) {
+           float upMask = smoothstep(0.42, 0.80, rn.y);
+           float patchN = dmgFbm(vRestPos.xz * 4.2 + vec2(2.3, 5.1));
+           float dust = smoothstep(0.28, 0.68, patchN + 0.18);
+           snowCoat = upMask * dust * uSnowiness * 0.82;
+           finalPaint = mix(finalPaint, vec3(0.92, 0.95, 0.99), snowCoat);
+         }
+         diffuseColor.rgb = finalPaint;`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-         roughnessFactor = mix(roughnessFactor, 0.92, clamp(vDentAmount * 0.55 + uBodyDmg * 0.45, 0.0, 0.92));`
+         roughnessFactor = mix(roughnessFactor, 0.92, clamp(vDentAmount * 0.55 + uBodyDmg * 0.45 + uSnowiness * 0.55, 0.0, 0.92));`
       );
   };
-  mat.customProgramCacheKey = () => 'apexgp-body-livery-v9';
+  mat.customProgramCacheKey = () => 'apexgp-body-livery-v10';
 }
 
 interface RearWingShaderUniforms {
@@ -721,6 +736,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     uFrontDmg: { value: 0 },
     uRearDmg: { value: 0 },
     uBodyDmg: { value: 0 },
+    uSnowiness: { value: 0 },
   };
 
   interface RestMeshPose {
@@ -1386,6 +1402,10 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     wheelDamageCamber[3] = rCam * 0.9;
   }
 
+  function setSnowiness(snowiness: number): void {
+    bodyUniforms.uSnowiness.value = THREE.MathUtils.clamp(snowiness, 0, 1);
+  }
+
   return {
     root,
     wheels,
@@ -1404,6 +1424,7 @@ function buildFromGlb(template: THREE.Group, spec: CarSpec): FormulaCarVisuals {
     setDrsOpen,
     setDamageState,
     setTireWearVisual,
+    setSnowiness,
   };
 }
 
@@ -1528,8 +1549,9 @@ function buildProceduralFallback(spec: CarSpec): FormulaCarVisuals {
     wheelDamageCamber[2] = rCam > 0 ? -rCam : 0;
     wheelDamageCamber[3] = rCam * 0.9;
   };
+  const setSnowiness = () => {};
   applyCustomization(spec.defaultCustomization);
-  return { root, wheels, wheelRestOffsets, wheelRadii, wheelDamageCamber, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState, setTireWearVisual };
+  return { root, wheels, wheelRestOffsets, wheelRadii, wheelDamageCamber, contactShadow, helmetGroup, steeringWheel, drsFlap, brakeLightMat, setBrakeGlow, setWheelBlur, applyCustomization, updateCockpitDash, setDrsOpen, setDamageState, setTireWearVisual, setSnowiness };
 }
 
 export function buildFormulaCarMesh(spec: CarSpec): FormulaCarVisuals {
