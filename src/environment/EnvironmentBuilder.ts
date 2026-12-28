@@ -484,26 +484,46 @@ export function buildEnvironment(
     scene.add(ambulance);
   }
 
-  // 5. Floodlight Towers (active in Night mode, strictly clear of all road segments)
+  // 5. F1 Stadium Floodlight Towers (alternating sides, bright warm-white lighting in Night mode)
   const floodLights: THREE.PointLight[] = [];
-  for (let i = 0; i < TRACK_SAMPLES; i += 120) {
+  const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1 });
+  const lampHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8d6,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const lampHalos: THREE.Mesh[] = [];
+  let towerCount = 0;
+  for (let i = 0; i < TRACK_SAMPLES; i += 48) {
     const p = pts[i];
-    const towerPos = p.pos.clone().addScaledVector(p.normal, -22);
-    if (!isClearOfTrack(towerPos.x, towerPos.z, 16)) continue;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.35, 18, 6), steelMat);
-    mast.position.set(towerPos.x, towerPos.y + 9, towerPos.z);
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 1.2, 0.8),
-      new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
-    );
-    head.position.set(towerPos.x, towerPos.y + 18, towerPos.z);
+    const side = towerCount % 2 === 0 ? -1 : 1;
+    let towerPos = p.pos.clone().addScaledVector(p.normal, side * 19);
+    if (!isClearOfTrack(towerPos.x, towerPos.z, 14.5)) {
+      towerPos = p.pos.clone().addScaledVector(p.normal, -side * 19);
+      if (!isClearOfTrack(towerPos.x, towerPos.z, 14.5)) continue;
+    }
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 16, 6), steelMat);
+    mast.position.set(towerPos.x, towerPos.y + 8, towerPos.z);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.35, 0.75), lampHeadMat);
+    head.position.set(towerPos.x, towerPos.y + 16, towerPos.z);
     head.rotation.y = Math.atan2(p.normal.x, p.normal.z);
-    scene.add(mast, head);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 3.6), lampHaloMat);
+    halo.position.set(towerPos.x, towerPos.y + 16, towerPos.z);
+    halo.rotation.y = head.rotation.y;
+    halo.visible = false;
+    scene.add(mast, head, halo);
+    lampHalos.push(halo);
 
-    const light = new THREE.PointLight(0xfffbeb, 0, 140, 1.4);
-    light.position.set(towerPos.x, towerPos.y + 17, towerPos.z);
-    scene.add(light);
-    floodLights.push(light);
+    // Real PointLights every other tower (~10-12 active lights for smooth FPS + full-track coverage)
+    if (towerCount % 2 === 0) {
+      const light = new THREE.PointLight(0xfff6d6, 0, 240, 1.0);
+      light.position.set(towerPos.x, towerPos.y + 15.5, towerPos.z);
+      scene.add(light);
+      floodLights.push(light);
+    }
+    towerCount++;
   }
 
   // 6. Realistic Multi-Cluster Broadleaf Trees around all circuits for lush green framing
@@ -1238,9 +1258,13 @@ export function buildEnvironment(
       }
     }
 
-    const targetIntensity = nightMode ? 85 : 0;
+    const targetIntensity = nightMode ? 185 : 0;
     for (const fl of floodLights) {
       fl.intensity = targetIntensity;
+    }
+    lampHeadMat.color.setHex(nightMode ? 0xfffff2 : 0x94a3b8);
+    for (const h of lampHalos) {
+      h.visible = nightMode;
     }
   }
 
